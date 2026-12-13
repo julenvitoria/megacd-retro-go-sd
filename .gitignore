@@ -1,0 +1,3 @@
+build/
+host/bench_host
+*.bin
