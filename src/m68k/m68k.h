@@ -397,6 +397,9 @@ typedef struct
   void (*reset_instr_callback)(void);               /* Called when a RESET instruction is encountered */
   int  (*tas_instr_callback)(void);                 /* Called when a TAS instruction is encountered, allows / disallows writeback */
   void (*set_fc_callback)(unsigned int new_fc);     /* Called when the CPU function code changes */
+
+  /* Thumb-2 core (src/cpu68k): host address of the PC = 68000 PC + bias. */
+  unsigned long asm_pc_bias;
 } m68ki_cpu_core;
 
 /* CPU cores */
