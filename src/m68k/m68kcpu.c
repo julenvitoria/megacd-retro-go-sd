@@ -4,7 +4,11 @@
 
 extern int vdp_68k_irq_ack(int int_level);
 
+#ifdef CPU68K_MULTI
+#define m68ki_cpu (*m68k_cur)
+#else
 #define m68ki_cpu m68k
+#endif
 #define MUL (7)
 
 /* ======================================================================== */
@@ -41,13 +45,11 @@ const unsigned int m68k_cyc_size = sizeof(m68ki_cycles);
 static unsigned char m68ki_cycles[0x10000];
 #endif
 
-#define irq_latency (m68k.irq_latency)
+#define irq_latency (m68ki_cpu.irq_latency)
 
-#ifdef CPU68K_MULTI
-static m68ki_cpu_core m68k_main;
-m68ki_cpu_core *m68k_cur = &m68k_main;
-#else
 m68ki_cpu_core m68k;
+#ifdef CPU68K_MULTI
+m68ki_cpu_core *m68k_cur = &m68k;
 #endif
 
 
@@ -223,7 +225,7 @@ void m68k_update_irq(unsigned int mask)
   CPU_INT_LEVEL |= (mask << 8);
   
 #ifdef LOGERROR
-  error("[%d(%d)][%d(%d)] m68k IRQ Level = %d(0x%02x) (%x)\n", v_counter, m68k.cycles/3420, m68k.cycles, m68k.cycles%3420,CPU_INT_LEVEL>>8,FLAG_INT_MASK,m68k_get_reg(M68K_REG_PC));
+  error("[%d(%d)][%d(%d)] m68k IRQ Level = %d(0x%02x) (%x)\n", v_counter, m68ki_cpu.cycles/3420, m68ki_cpu.cycles, m68ki_cpu.cycles%3420,CPU_INT_LEVEL>>8,FLAG_INT_MASK,m68k_get_reg(M68K_REG_PC));
 #endif
 }
 
@@ -233,7 +235,7 @@ void m68k_set_irq(unsigned int int_level)
   CPU_INT_LEVEL = int_level << 8;
   
 #ifdef LOGERROR
-  error("[%d(%d)][%d(%d)] m68k IRQ Level = %d(0x%02x) (%x)\n", v_counter, m68k.cycles/3420, m68k.cycles, m68k.cycles%3420,CPU_INT_LEVEL>>8,FLAG_INT_MASK,m68k_get_reg(M68K_REG_PC));
+  error("[%d(%d)][%d(%d)] m68k IRQ Level = %d(0x%02x) (%x)\n", v_counter, m68ki_cpu.cycles/3420, m68ki_cpu.cycles, m68ki_cpu.cycles%3420,CPU_INT_LEVEL>>8,FLAG_INT_MASK,m68k_get_reg(M68K_REG_PC));
 #endif
 }
 
@@ -267,7 +269,7 @@ void m68k_set_irq_delay(unsigned int int_level)
   }
   
 #ifdef LOGERROR
-  error("[%d(%d)][%d(%d)] m68k IRQ Level = %d(0x%02x) (%x)\n", v_counter, m68k.cycles/3420, m68k.cycles, m68k.cycles%3420,CPU_INT_LEVEL>>8,FLAG_INT_MASK,m68k_get_reg(M68K_REG_PC));
+  error("[%d(%d)][%d(%d)] m68k IRQ Level = %d(0x%02x) (%x)\n", v_counter, m68ki_cpu.cycles/3420, m68ki_cpu.cycles, m68ki_cpu.cycles%3420,CPU_INT_LEVEL>>8,FLAG_INT_MASK,m68k_get_reg(M68K_REG_PC));
 #endif
 
   /* Check interrupt mask to process IRQ  */
@@ -287,10 +289,10 @@ void m68k_run(unsigned int cycles)
 #else
 void m68k_run(unsigned int cycles) 
 {
-    //  printf("m68K_run current_cycles=%d add=%d STOP=%x\n",m68k.cycles,cycles,CPU_STOPPED);
+    //  printf("m68K_run current_cycles=%d add=%d STOP=%x\n",m68ki_cpu.cycles,cycles,CPU_STOPPED);
 
   /* Make sure CPU is not already ahead */
-  if (m68k.cycles >= cycles)
+  if (m68ki_cpu.cycles >= cycles)
   {
     return;
   }
@@ -301,21 +303,21 @@ void m68k_run(unsigned int cycles)
   /* Make sure we're not stopped */
   if (CPU_STOPPED)
   {
-    m68k.cycles = cycles;
+    m68ki_cpu.cycles = cycles;
     return;
   }
 
   /* Save end cycles count for when CPU is stopped */
-  m68k.cycle_end = cycles;
+  m68ki_cpu.cycle_end = cycles;
 
   /* Return point for when we have an address error (TODO: use goto) */
   m68ki_set_address_error_trap() /* auto-disable (see m68kcpu.h) */
 
 #ifdef LOGERROR
-  error("[%d][%d] m68k run to %d cycles (%x), irq mask = %x (%x)\n", v_counter, m68k.cycles, cycles, m68k.pc,FLAG_INT_MASK, CPU_INT_LEVEL);
+  error("[%d][%d] m68k run to %d cycles (%x), irq mask = %x (%x)\n", v_counter, m68ki_cpu.cycles, cycles, m68ki_cpu.pc,FLAG_INT_MASK, CPU_INT_LEVEL);
 #endif
 
-  while (m68k.cycles < cycles)
+  while (m68ki_cpu.cycles < cycles)
   {
     /* Set tracing accodring to T1. */
     m68ki_trace_t1() /* auto-disable (see m68kcpu.h) */
@@ -332,7 +334,7 @@ void m68k_run(unsigned int cycles)
     /* Decode next instruction */
     REG_IR = m68ki_read_imm_16();
 
-//    printf("PC=%x IR=%x CYCLES=%d \n",m68k.pc,REG_IR,CYC_INSTRUCTION[REG_IR]);
+//    printf("PC=%x IR=%x CYCLES=%d \n",m68ki_cpu.pc,REG_IR,CYC_INSTRUCTION[REG_IR]);
 
     /* Execute instruction */
     m68k_jt[REG_IR]();
@@ -354,12 +356,12 @@ int m68k_cycles(void)
 
 int m68k_cycles_run(void)
 {
-	return m68k.cycle_end - m68k.cycles;
+	return m68ki_cpu.cycle_end - m68ki_cpu.cycles;
 }
 
 int m68k_cycles_master(void)
 {
-	return m68k.cycles;
+	return m68ki_cpu.cycles;
 }
 
 void m68k_init(void)
@@ -376,7 +378,7 @@ void m68k_init(void)
 #endif
 
 #ifdef M68K_OVERCLOCK_SHIFT
-  m68k.cycle_ratio = 1 << M68K_OVERCLOCK_SHIFT;
+  m68ki_cpu.cycle_ratio = 1 << M68K_OVERCLOCK_SHIFT;
 #endif
 
 #if M68K_EMULATE_INT_ACK == OPT_ON
@@ -462,10 +464,10 @@ void gwenesis_m68k_save_state(FILE *file) {
   fwrite((unsigned char *)&REG_ISP, 4, 1, file);
   fwrite((unsigned char *)&REG_IR, 4, 1, file);
 
-  fwrite((unsigned char *)&m68k.cycle_end, 4, 1, file);
-  fwrite((unsigned char *)&m68k.cycles, 4, 1, file);
-  fwrite((unsigned char *)&m68k.int_level, 4, 1, file);
-  fwrite((unsigned char *)&m68k.stopped, 4, 1, file);
+  fwrite((unsigned char *)&m68ki_cpu.cycle_end, 4, 1, file);
+  fwrite((unsigned char *)&m68ki_cpu.cycles, 4, 1, file);
+  fwrite((unsigned char *)&m68ki_cpu.int_level, 4, 1, file);
+  fwrite((unsigned char *)&m68ki_cpu.stopped, 4, 1, file);
 }
 
 void gwenesis_m68k_load_state(FILE *file, int ss_version) {
@@ -483,10 +485,10 @@ void gwenesis_m68k_load_state(FILE *file, int ss_version) {
   fread((unsigned char *)&REG_ISP, 4, 1, file);
   fread((unsigned char *)&REG_IR, 4, 1, file);
 
-  fread((unsigned char *)&m68k.cycle_end, 4, 1, file);
-  fread((unsigned char *)&m68k.cycles, 4, 1, file);
-  fread((unsigned char *)&m68k.int_level, 4, 1, file);
-  fread((unsigned char *)&m68k.stopped, 4, 1, file);
+  fread((unsigned char *)&m68ki_cpu.cycle_end, 4, 1, file);
+  fread((unsigned char *)&m68ki_cpu.cycles, 4, 1, file);
+  fread((unsigned char *)&m68ki_cpu.int_level, 4, 1, file);
+  fread((unsigned char *)&m68ki_cpu.stopped, 4, 1, file);
 }
 
 /* ======================================================================== */
@@ -515,6 +517,6 @@ void cpu68k_fallback(unsigned int op, unsigned int idx)
   USE_CYCLES(cpu68k_fb[idx].cyc);
   /* STOP, or an SR change that lets an interrupt in: leave the asm loop. */
   if (CPU_STOPPED || CPU_INT_LEVEL > FLAG_INT_MASK)
-    m68k.cycle_end = m68k.cycles;
+    m68ki_cpu.cycle_end = m68ki_cpu.cycles;
 }
 #endif

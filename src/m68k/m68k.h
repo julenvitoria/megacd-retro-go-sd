@@ -405,14 +405,13 @@ typedef struct
   uint irq_latency;     /* per CPU (was a static in m68kcpu.c) */
 } m68ki_cpu_core;
 
-/* CPU cores. With CPU68K_MULTI (Mega-CD: main and sub 68000) the code is
- * shared and m68k is whichever CPU m68k_cur points at: switch CPUs by
- * assigning m68k_cur. */
+/* CPU cores. m68k is the (main) 68000. With CPU68K_MULTI (Mega-CD: main and
+ * sub 68000) the CPU code is shared and runs whichever CPU m68k_cur points at
+ * (inside it, that CPU is m68ki_cpu): point m68k_cur at another context to
+ * run it, and back at &m68k. */
+extern m68ki_cpu_core m68k;
 #ifdef CPU68K_MULTI
 extern m68ki_cpu_core *m68k_cur;
-#define m68k (*m68k_cur)
-#else
-extern m68ki_cpu_core m68k;
 #endif
 
 /* ======================================================================== */

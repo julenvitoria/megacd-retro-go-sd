@@ -4,6 +4,11 @@
 #include "cpu.h"
 #include "m68k.h"
 #include "cpu68k.h"
+#ifdef CPU68K_MULTI
+#define CPU (*m68k_cur)
+#else
+#define CPU m68k
+#endif
 
 
 const char *cpu_name = "cpu68k";
@@ -36,17 +41,17 @@ void cpu_init(void) {
     FOR_EACH_CPU {
         m68k_init();
         for (int i = 0; i < 256; i++) {
-            m68k.memory_map[i].read8 = 0;
-            m68k.memory_map[i].read16 = 0;
-            m68k.memory_map[i].write8 = 0;
-            m68k.memory_map[i].write16 = 0;
+            CPU.memory_map[i].read8 = 0;
+            CPU.memory_map[i].read16 = 0;
+            CPU.memory_map[i].write8 = 0;
+            CPU.memory_map[i].write16 = 0;
         }
     }
 }
 
 void cpu_map(int bank, uint8_t *page) {
     FOR_EACH_CPU {
-        m68k.memory_map[bank].base = page;
+        CPU.memory_map[bank].base = page;
         cpu68k_set_page(bank, page, 1, 1);
     }
 }
@@ -65,12 +70,12 @@ void cpu_load(const cpu_state_t *s) {
     m68k_set_reg(M68K_REG_USP, s->r[R_USP]);
     m68k_set_reg(M68K_REG_ISP, s->r[R_SSP]);
     m68k_set_reg(M68K_REG_PC, s->r[R_PC]);
-    m68k.int_level = 0;
-    m68k.stopped = 0;
+    CPU.int_level = 0;
+    CPU.stopped = 0;
 }
 
 int cpu_step(void) {
-    m68k.cycles = 0;
+    CPU.cycles = 0;
     cpu68k_run(1);
 #ifdef CPU68K_MULTI
     steps[which]++;
@@ -78,7 +83,7 @@ int cpu_step(void) {
         if (ctx[which ^ 1]->dar[i] != 0xC0DE0000u + i) { other_clobbered++; break; }
     if (ctx[which ^ 1]->pc != 0xC0DEC0DE) other_clobbered++;
 #endif
-    return (int)m68k.cycles / 7;
+    return (int)CPU.cycles / 7;
 }
 
 void cpu_store(cpu_state_t *s) {
