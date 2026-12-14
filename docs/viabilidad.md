@@ -71,6 +71,29 @@ ensamblador (como el Cyclone de PicoDrive, que movía el Mega-CD en la GP2X a
   Con eso los dos procesadores bajarían a un 20–30 %: posible, pero es el
   trabajo de meses.
 
+## Un 68000 en ensamblador (sonda 3, consola, 2026-12-14)
+
+Solo las instrucciones del bucle, pero hechas como en un core completo
+(tabla de 64K saltos en la flash, decodificación de registros, mapa de
+bancos con comprobación, banderas completas, ciclos en cada instrucción).
+Deja los mismos registros que Musashi tras un millón de ciclos.
+
+| | MHz de 68000 |
+|---|---:|
+| Musashi (C) | 30,1 |
+| Ensamblador, código en RAM | **110,0** |
+| Ensamblador, código en ITCM | **110,0** |
+
+- **3,7 veces más rápido.** Los dos 68000 del Mega-CD (20,2 MHz) se
+  llevarían un **18 %** del procesador en este bucle; con código real, más
+  lento, quizá un 25–35 %. Deja sitio para el VDP, el sonido y el resto.
+- RAM e ITCM dan lo mismo porque un bucle tan pequeño cabe en la caché de
+  instrucciones; con un core completo (cientos de KB de handlers) la ITCM
+  sí contará para los más usados.
+- Conclusión: **merece la pena seguir.** El siguiente paso es el 68000
+  completo, generado por un programa (como Cyclone) y comprobado
+  instrucción a instrucción contra pruebas públicas del 68000.
+
 ## Cómo repetirlo
 
     make                                   # McdProbe.bin
