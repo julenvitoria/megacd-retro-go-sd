@@ -6,7 +6,7 @@ MEMORY {
 ENTRY(reset_handler)
 SECTIONS {
   .vectors : { KEEP(*(.vectors)) } > CODE
-  .text : { *(.text*) *(.rodata*) KEEP(*(.init)) KEEP(*(.fini))
+  .text : { *(.cpu68k_itcm*) *(.text*) *(.rodata*) KEEP(*(.init)) KEEP(*(.fini))
             . = ALIGN(4); __preinit_array_start = .; KEEP(*(.preinit_array)) __preinit_array_end = .;
             __init_array_start = .; KEEP(*(.init_array*)) __init_array_end = .;
             __fini_array_start = .; KEEP(*(.fini_array*)) __fini_array_end = .; } > CODE

@@ -176,7 +176,7 @@
  * On desktop Linux we can't map RAM at address 0x0, so when LINUX_EMU is
  * enabled we redirect RAM accesses to the allocated `M68K_RAM` pointer.
  */
-#if defined(LINUX_EMU)
+#if defined(LINUX_EMU) || defined(CPU68K)   /* CPU68K: RAM in DTCM, through M68K_RAM */
 #define FETCH8RAM(A) ((M68K_RAM[(A ^ 1) & 0xFFFF]))
 #define FETCH16RAM(A) \
   ({ unsigned int __a = ((A) & 0xFFFF); \

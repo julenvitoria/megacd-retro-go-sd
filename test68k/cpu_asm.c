@@ -21,7 +21,6 @@ void cpu_init(void) {
         m68k.memory_map[i].write8 = 0;
         m68k.memory_map[i].write16 = 0;
     }
-    cpu68k_init();
 }
 
 void cpu_map(int bank, uint8_t *page) {

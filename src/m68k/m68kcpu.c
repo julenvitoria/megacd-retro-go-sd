@@ -274,6 +274,7 @@ void m68k_set_irq_delay(unsigned int int_level)
 /* The Thumb-2 core (src/cpu68k) runs the CPU; Musashi keeps the state and
  * the handlers of the opcodes the core does not implement natively. */
 extern void cpu68k_run(unsigned int cycles);
+extern void cpu68k_init(void);
 void m68k_run(unsigned int cycles)
 {
   cpu68k_run(cycles);
@@ -384,6 +385,10 @@ void m68k_init(void)
 #endif
 #if M68K_EMULATE_FC == OPT_ON
   m68k_set_fc_callback(NULL);
+#endif
+
+#ifdef CPU68K
+  cpu68k_init();
 #endif
 }
 

@@ -1316,7 +1316,9 @@ PRELUDE = r'''
     sub r6, r6, #1
     .endm
 
-    .text
+/* The entry, the exits and the hottest handlers go to .cpu68k_itcm (the
+ * core's linker script puts it in ITCM); the rest to .text. */
+    .section .cpu68k_itcm,"ax",%progbits
     .align 2
 
 /* void cpu68k_exec(void): runs until m68k.cycles reaches m68k.cycle_end. */
@@ -1443,12 +1445,39 @@ def gen_fallbacks(g, mdir, outdir):
     return len(groups)
 
 
+# Handlers worth zero-wait ITCM: what game code runs most.
+HOT = ('h_move', 'h_moveq', 'h_b', 'h_db', 'h_tst', 'h_cmp', 'h_add', 'h_sub',
+       'h_lea', 'h_jsr', 'h_jmp', 'h_rts', 'h_bsr', 'h_and', 'h_or', 'h_clr',
+       'h_lsl', 'h_lsr', 'h_asl', 'h_asr', 'h_ext', 'h_swap', 'h_exg')
+
+
+COLD_MODES = ('ix', 'pcix', 'pcdi', 'a7')
+
+
+def is_hot(h):
+    """Hot family, and no addressing mode that game code rarely uses."""
+    if not h.name.startswith(HOT) or h.name.startswith(('h_bchg', 'h_bclr', 'h_bset')):
+        return False
+    parts = h.name.split('_')[1:]
+    if any(p in COLD_MODES for p in parts[1:]):
+        return False
+    # absolute long: only for MOVE (I/O ports, globals)
+    return 'al' not in parts[1:] or parts[0].startswith('move')
+
+
 def emit(g, outdir):
     lines = [PRELUDE]
-    for i, h in enumerate(g.handlers):
-        lines += h.text()
-        if i % 32 == 31:
-            lines.append('    .ltorg')
+    for part, sec in ((True, '.cpu68k_itcm,"ax",%progbits'), (False, '.text.cpu68k,"ax",%progbits')):
+        lines += ['', '    .section ' + sec, '    .align 2']
+        n = 0
+        for h in g.handlers:
+            if is_hot(h) != part:
+                continue
+            lines += h.text()
+            n += 1
+            if n % 32 == 0:
+                lines.append('    .ltorg')
+        lines.append('    .ltorg')
     lines += ['', '    .section .rodata', '    .align 2',
               '    .global cpu68k_handlers', 'cpu68k_handlers:',
               '    .word h_fallback', '    .word h_zero']
