@@ -32,6 +32,12 @@ static const void *s_jt[0x10000];
 
 void cpu68k_set_page(int bank, const unsigned char *base, int rd, int wr) {
     uintptr_t e = (uintptr_t)base - ((uintptr_t)bank << 16);
+#if defined(CPU68K_ALL_SLOW) || defined(CPU68K_SLOW_RD)   /* debugging */
+    rd = 0;
+#endif
+#if defined(CPU68K_ALL_SLOW) || defined(CPU68K_SLOW_WR)
+    wr = 0;
+#endif
     cpu68k_maps[0][bank] = rd ? e : 0;
     cpu68k_maps[1][bank] = wr ? e : 0;
     cpu68k_maps[2][bank] = e;

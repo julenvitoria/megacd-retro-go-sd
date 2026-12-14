@@ -1512,8 +1512,12 @@ def main():
         sys.exit('usage: gen68k.py OUTDIR MUSASHI_DIR')
     outdir, mdir = args
     g = Gen()
+    # Debugging aid: CPU68K_SKIP="gen_move gen_alu" leaves those families
+    # to Musashi (bisects a misbehaving family on a real game).
+    skip = os.environ.get('CPU68K_SKIP', '').split()
     for fam in FAMILIES:
-        fam(g)
+        if fam.__name__ not in skip:
+            fam(g)
     native = sum(1 for t in g.table if t)
     ngroups = gen_fallbacks(g, mdir, outdir)
     print('gen68k: %d/65536 opcodes native, %d Musashi groups' % (native, ngroups))
