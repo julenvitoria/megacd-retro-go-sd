@@ -412,6 +412,7 @@ typedef struct
 extern m68ki_cpu_core m68k;
 #ifdef CPU68K_MULTI
 extern m68ki_cpu_core *m68k_cur;
+extern m68ki_cpu_core s68k;     /* the Mega-CD's sub 68000 */
 #endif
 
 /* ======================================================================== */
@@ -516,6 +517,23 @@ extern unsigned int m68k_get_reg(m68k_register_t reg);
 
 /* Poke values into the internals of the currently running CPU context */
 extern void m68k_set_reg(m68k_register_t reg, unsigned int value);
+
+#ifdef CPU68K_MULTI
+/* The same API on the sub 68000 (each call runs on that CPU, whichever one
+ * is running now; see the end of m68kcpu.c). */
+extern void s68k_init(void);
+extern void s68k_pulse_reset(void);
+extern void s68k_run(unsigned int cycles);
+extern int s68k_cycles_run(void);
+extern int s68k_cycles_master(void);
+extern void s68k_set_irq(unsigned int int_level);
+extern void s68k_update_irq(unsigned int mask);
+extern void s68k_pulse_halt(void);
+extern void s68k_clear_halt(void);
+extern unsigned int s68k_get_reg(m68k_register_t reg);
+extern void s68k_set_reg(m68k_register_t reg, unsigned int value);
+extern void s68k_set_int_ack_callback(int (*callback)(int int_level));
+#endif
 
 /* Load/Save state of CPU */
 extern void gwenesis_m68k_save_state(FILE *file);

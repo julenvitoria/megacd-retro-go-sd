@@ -1,6 +1,7 @@
+*.bin
 build/
 host/bench_host
-*.bin
-test68k/data/
+host/mcd_host
 test68k/build/
+test68k/data/
 test68k/harness_musashi

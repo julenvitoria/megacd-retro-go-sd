@@ -1,0 +1,19 @@
+# mcd_host: the Mega Drive / Mega-CD core on a PC (see mcd_host.c).
+#   make -C host -f Makefile.mcd
+G   = ../src/gwenesis/src
+M68 = ../src/m68k
+CC ?= gcc
+DEFS = -DGWENESIS_MCD -DLINUX_EMU -DTARGET_GNW -DLSB_FIRST -DTABLES_FULL -DCPU68K_MULTI -DBUS_DISABLE_LOGGING=1
+INC  = -Icompat -I../src/cd -I$(M68) -I$(G)/cpus/Z80 -I$(G)/sound -I$(G)/bus -I$(G)/vdp -I$(G)/io -I$(G)/savestate
+CFLAGS ?= -O2 -g -w -Werror=implicit-function-declaration -Werror=int-conversion
+SRC = mcd_host.c $(M68)/m68kcpu.c $(G)/cpus/Z80/Z80.c $(G)/sound/z80inst.c $(G)/sound/ym2612.c \
+      $(G)/sound/gwenesis_sn76489.c $(G)/bus/gwenesis_bus.c $(G)/bus/gwenesis_sram.c \
+      $(G)/bus/gwenesis_eeprom.c $(G)/io/gwenesis_io.c $(G)/vdp/gwenesis_vdp_mem.c \
+      $(G)/vdp/gwenesis_vdp_gfx.c $(G)/savestate/gwenesis_savestate.c \
+      $(wildcard ../src/cd/*.c)
+
+mcd_host: $(SRC) $(wildcard $(G)/*/*.h ../src/cd/*.h ../src/m68k/*.h) Makefile.mcd
+	$(CC) $(CFLAGS) $(DEFS) $(INC) $(SRC) -lm -o $@
+
+clean:
+	rm -f mcd_host

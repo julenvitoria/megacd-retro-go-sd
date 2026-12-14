@@ -11,6 +11,31 @@ extern int vdp_68k_irq_ack(int int_level);
 #endif
 #define MUL (7)
 
+#ifdef CPU68K_MULTI
+/* Two CPUs (Mega-CD): the code below works on m68ki_cpu, the CPU m68k_cur
+ * points at, under cur_* names; the m68k_* and s68k_* API at the end of the
+ * file runs them on the main or the sub CPU, whichever is running now. */
+#define m68k_get_reg cur_m68k_get_reg
+#define m68k_set_reg cur_m68k_set_reg
+#define m68k_set_int_ack_callback cur_m68k_set_int_ack_callback
+#define m68k_set_reset_instr_callback cur_m68k_set_reset_instr_callback
+#define m68k_set_tas_instr_callback cur_m68k_set_tas_instr_callback
+#define m68k_set_fc_callback cur_m68k_set_fc_callback
+#define m68k_update_irq cur_m68k_update_irq
+#define m68k_set_irq cur_m68k_set_irq
+#define m68k_set_irq_delay cur_m68k_set_irq_delay
+#define m68k_run cur_m68k_run
+#define m68k_cycles cur_m68k_cycles
+#define m68k_cycles_run cur_m68k_cycles_run
+#define m68k_cycles_master cur_m68k_cycles_master
+#define m68k_init cur_m68k_init
+#define m68k_pulse_reset cur_m68k_pulse_reset
+#define m68k_pulse_halt cur_m68k_pulse_halt
+#define m68k_clear_halt cur_m68k_clear_halt
+#define gwenesis_m68k_save_state cur_gwenesis_m68k_save_state
+#define gwenesis_m68k_load_state cur_gwenesis_m68k_load_state
+#endif
+
 /* ======================================================================== */
 /* ================================ INCLUDES ============================== */
 /* ======================================================================== */
@@ -343,15 +368,15 @@ void m68k_run(unsigned int cycles)
     /* Trace m68k_exception, if necessary */
     m68ki_exception_if_trace(); /* auto-disable (see m68kcpu.h) */
   }
+#ifdef CPU68K_MULTI
+  /* end of this CPU's run (Genesis Plus GX's Mega-CD sync tests it) */
+  m68ki_cpu.cycle_end = 0;
+#endif
 }
 
 #endif /* !CPU68K */
 
 #ifndef CPU68K
-int m68k_cycles(void)
-{
-  return CYC_INSTRUCTION[REG_IR];
-}
 #endif
 
 int m68k_cycles_run(void)
@@ -518,5 +543,198 @@ void cpu68k_fallback(unsigned int op, unsigned int idx)
   /* STOP, or an SR change that lets an interrupt in: leave the asm loop. */
   if (CPU_STOPPED || CPU_INT_LEVEL > FLAG_INT_MASK)
     m68ki_cpu.cycle_end = m68ki_cpu.cycles;
+}
+#endif
+
+#ifdef CPU68K_MULTI
+/* ======================================================================== */
+/* ============ main (m68k_*) and sub (s68k_*) CPU API (Mega-CD) =========== */
+/* ======================================================================== */
+#undef m68k_get_reg
+#undef m68k_set_reg
+#undef m68k_set_int_ack_callback
+#undef m68k_set_reset_instr_callback
+#undef m68k_set_tas_instr_callback
+#undef m68k_set_fc_callback
+#undef m68k_update_irq
+#undef m68k_set_irq
+#undef m68k_set_irq_delay
+#undef m68k_run
+#undef m68k_cycles
+#undef m68k_cycles_run
+#undef m68k_cycles_master
+#undef m68k_init
+#undef m68k_pulse_reset
+#undef m68k_pulse_halt
+#undef m68k_clear_halt
+#undef gwenesis_m68k_save_state
+#undef gwenesis_m68k_load_state
+
+m68ki_cpu_core s68k;
+
+unsigned int m68k_get_reg(m68k_register_t reg)
+{
+  m68ki_cpu_core *prev = m68k_cur; unsigned int r;
+  m68k_cur = &m68k; r = cur_m68k_get_reg(reg); m68k_cur = prev;
+  return r;
+}
+
+void m68k_set_reg(m68k_register_t reg, unsigned int value)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_m68k_set_reg(reg, value); m68k_cur = prev;
+}
+
+void m68k_set_int_ack_callback(int (*callback)(int int_level))
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_m68k_set_int_ack_callback(callback); m68k_cur = prev;
+}
+
+void m68k_update_irq(unsigned int mask)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_m68k_update_irq(mask); m68k_cur = prev;
+}
+
+void m68k_set_irq(unsigned int int_level)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_m68k_set_irq(int_level); m68k_cur = prev;
+}
+
+
+void m68k_run(unsigned int cycles)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_m68k_run(cycles); m68k_cur = prev;
+}
+
+
+int m68k_cycles_run(void)
+{
+  m68ki_cpu_core *prev = m68k_cur; int r;
+  m68k_cur = &m68k; r = cur_m68k_cycles_run(); m68k_cur = prev;
+  return r;
+}
+
+int m68k_cycles_master(void)
+{
+  m68ki_cpu_core *prev = m68k_cur; int r;
+  m68k_cur = &m68k; r = cur_m68k_cycles_master(); m68k_cur = prev;
+  return r;
+}
+
+void m68k_init(void)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_m68k_init(); m68k_cur = prev;
+}
+
+void m68k_pulse_reset(void)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_m68k_pulse_reset(); m68k_cur = prev;
+}
+
+void m68k_pulse_halt(void)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_m68k_pulse_halt(); m68k_cur = prev;
+}
+
+void m68k_clear_halt(void)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_m68k_clear_halt(); m68k_cur = prev;
+}
+
+unsigned int s68k_get_reg(m68k_register_t reg)
+{
+  m68ki_cpu_core *prev = m68k_cur; unsigned int r;
+  m68k_cur = &s68k; r = cur_m68k_get_reg(reg); m68k_cur = prev;
+  return r;
+}
+
+void s68k_set_reg(m68k_register_t reg, unsigned int value)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &s68k; cur_m68k_set_reg(reg, value); m68k_cur = prev;
+}
+
+void s68k_set_int_ack_callback(int (*callback)(int int_level))
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &s68k; cur_m68k_set_int_ack_callback(callback); m68k_cur = prev;
+}
+
+void s68k_update_irq(unsigned int mask)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &s68k; cur_m68k_update_irq(mask); m68k_cur = prev;
+}
+
+void s68k_set_irq(unsigned int int_level)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &s68k; cur_m68k_set_irq(int_level); m68k_cur = prev;
+}
+
+
+void s68k_run(unsigned int cycles)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &s68k; cur_m68k_run(cycles); m68k_cur = prev;
+}
+
+
+int s68k_cycles_run(void)
+{
+  m68ki_cpu_core *prev = m68k_cur; int r;
+  m68k_cur = &s68k; r = cur_m68k_cycles_run(); m68k_cur = prev;
+  return r;
+}
+
+int s68k_cycles_master(void)
+{
+  m68ki_cpu_core *prev = m68k_cur; int r;
+  m68k_cur = &s68k; r = cur_m68k_cycles_master(); m68k_cur = prev;
+  return r;
+}
+
+void s68k_init(void)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &s68k; cur_m68k_init(); m68k_cur = prev;
+}
+
+void s68k_pulse_reset(void)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &s68k; cur_m68k_pulse_reset(); m68k_cur = prev;
+}
+
+void s68k_pulse_halt(void)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &s68k; cur_m68k_pulse_halt(); m68k_cur = prev;
+}
+
+void s68k_clear_halt(void)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &s68k; cur_m68k_clear_halt(); m68k_cur = prev;
+}
+
+void gwenesis_m68k_save_state(FILE *file)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_gwenesis_m68k_save_state(file); m68k_cur = prev;
+}
+
+void gwenesis_m68k_load_state(FILE *file, int ss_version)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_gwenesis_m68k_load_state(file, ss_version); m68k_cur = prev;
 }
 #endif

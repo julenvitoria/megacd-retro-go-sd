@@ -141,5 +141,9 @@ void cpu68k_run(unsigned int cycles) {
         }
         m68ki_check_interrupts();
     }
+#ifdef CPU68K_MULTI
+    m68ki_cpu.cycle_end = 0;    /* not running (Genesis Plus GX's Mega-CD sync) */
+#else
     m68ki_cpu.cycle_end = cycles;
+#endif
 }
