@@ -26,5 +26,6 @@ void cpu68k_offsets(void) {
     OFF(CYCLES, cycles);
     OFF(CYCLE_END, cycle_end);
     OFF(PCBIAS, asm_pc_bias);
+    OFF(MAPS, asm_maps);
     __asm__ volatile("\n@@OFF DAR_ABS %c0" :: "i"((int)offsetof(m68ki_cpu_core, dar)));
 }

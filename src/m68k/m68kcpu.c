@@ -41,9 +41,14 @@ const unsigned int m68k_cyc_size = sizeof(m68ki_cycles);
 static unsigned char m68ki_cycles[0x10000];
 #endif
 
-static int irq_latency;
+#define irq_latency (m68k.irq_latency)
 
+#ifdef CPU68K_MULTI
+static m68ki_cpu_core m68k_main;
+m68ki_cpu_core *m68k_cur = &m68k_main;
+#else
 m68ki_cpu_core m68k;
+#endif
 
 
 /* ======================================================================== */

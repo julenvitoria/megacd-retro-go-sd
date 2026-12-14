@@ -19,7 +19,7 @@ cp "$FW/qemu_bank1.bin" "$FW/qemu_bank2.bin" "$FW/extflash.bin" "$OUT/"
 if [ -n "$TL" ]; then cp "$TL" "$OUT/run.tl"; else
 printf '8.0 screenshot s08.png\n12.0 screenshot s12.png\n16.0 screenshot s16.png\n20.0 screenshot s20.png\n21.0 quit\n' > "$OUT/run.tl"; fi
 cd "$OUT"
-GNW_TIMELINE="$PWD/run.tl" SDL_VIDEODRIVER=dummy timeout 300 "$GWEMU" -M gnw-h7b0 \
+GNW_TIMELINE="$PWD/run.tl" SDL_VIDEODRIVER=dummy timeout ${GWEMU_TIMEOUT:-300} "$GWEMU" -M gnw-h7b0 \
     -global gnw-h7b0-soc.bank1-image=qemu_bank1.bin \
     -global gnw-h7b0-soc.bank2-image=qemu_bank2.bin \
     -global gnw-h7b0-soc.extflash-image=extflash.bin \

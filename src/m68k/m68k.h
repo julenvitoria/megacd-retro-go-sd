@@ -400,10 +400,20 @@ typedef struct
 
   /* Thumb-2 core (src/cpu68k): host address of the PC = 68000 PC + bias. */
   unsigned long asm_pc_bias;
+  /* cpu68k: this CPU's bank maps, uintptr_t [3][256] (read, write, fetch). */
+  void *asm_maps;
+  uint irq_latency;     /* per CPU (was a static in m68kcpu.c) */
 } m68ki_cpu_core;
 
-/* CPU cores */
+/* CPU cores. With CPU68K_MULTI (Mega-CD: main and sub 68000) the code is
+ * shared and m68k is whichever CPU m68k_cur points at: switch CPUs by
+ * assigning m68k_cur. */
+#ifdef CPU68K_MULTI
+extern m68ki_cpu_core *m68k_cur;
+#define m68k (*m68k_cur)
+#else
 extern m68ki_cpu_core m68k;
+#endif
 
 /* ======================================================================== */
 /* ============================== CALLBACKS =============================== */

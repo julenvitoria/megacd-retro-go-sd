@@ -16,7 +16,7 @@ CFLAGS = $(CPU) -O2 -w $(DEFS) $(INC) --specs=rdimon.specs -T an500.ld
 MUSASHI = ../src/m68k/m68kcpu.c
 GEN    = ../tools/gen68k.py
 
-.PHONY: all data host musashi asm test test-musashi clean
+.PHONY: all data host musashi asm multi test test-multi test-musashi clean
 all: asm
 
 data:
@@ -45,6 +45,16 @@ build/harness_asm.elf: harness.c cpu_asm.c start.S an500.ld $(MUSASHI) ../src/cp
 		build/cpu68k_offsets.h build/cpu68k_gen.S build/cpu68k_table.c build/cpu68k_fallback.h
 	$(CC) $(CFLAGS) -DCPU68K -DCPU68K_CHECK_ALL=1 start.S harness.c cpu_asm.c $(MUSASHI) \
 		../src/cpu68k/cpu68k.c build/cpu68k_gen.S build/cpu68k_table.c -o $@
+
+# Same core with two CPU contexts (Mega-CD); tests alternate between them.
+multi: build/harness_multi.elf
+build/harness_multi.elf: harness.c cpu_asm.c start.S an500.ld $(MUSASHI) ../src/cpu68k/cpu68k.c \
+		build/cpu68k_offsets.h build/cpu68k_gen.S build/cpu68k_table.c build/cpu68k_fallback.h
+	$(CC) $(CFLAGS) -DCPU68K -DCPU68K_MULTI -DCPU68K_CHECK_ALL=1 start.S harness.c cpu_asm.c $(MUSASHI) \
+		../src/cpu68k/cpu68k.c build/cpu68k_gen.S build/cpu68k_table.c -o $@
+
+test-multi: build/harness_multi.elf
+	./run_qemu.sh build/harness_multi.elf -v 3 -f data/all.txt
 
 test: build/harness_asm.elf
 	./run_qemu.sh build/harness_asm.elf -v 3 -f data/all.txt

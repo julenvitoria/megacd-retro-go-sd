@@ -1326,10 +1326,17 @@ PRELUDE = r'''
     .thumb_func
 cpu68k_exec:
     push {r4-r11, lr}
+#ifdef CPU68K_MULTI
+    ldr r4, =m68k_cur           @ the CPU that runs (Mega-CD: main or sub)
+    ldr r4, [r4]
+    ldr r1, =OFF_DAR_ABS
+    add r4, r4, r1
+#else
     ldr r4, =m68k + OFF_DAR_ABS
+#endif
     ldr r7, =cpu68k_jt
     ldr r7, [r7]
-    ldr r8, =cpu68k_maps        @ [0] read, [1] write, [2] fetch
+    ldr r8, [r4, #OFF_MAPS]     @ this CPU's maps: [0] read, [1] write, [2] fetch
     add r9, r8, #1024
     mov r11, #0
     SYNC_IN

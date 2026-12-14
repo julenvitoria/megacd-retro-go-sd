@@ -13,22 +13,52 @@ unsigned int ROM_DATA_LENGTH;
 unsigned char *M68K_RAM;
 int vdp_68k_irq_ack(int int_level) { (void)int_level; return 0; }
 
+#ifdef CPU68K_MULTI
+/* Two CPUs on the same code (Mega-CD): the tests alternate between them, and
+ * each step checks that the CPU which did not run was left alone. */
+static m68ki_cpu_core ctx_b;
+static uintptr_t maps_b[3][256];
+static m68ki_cpu_core *ctx[2];
+static int which;
+static unsigned other_clobbered, steps[2];
+#define FOR_EACH_CPU for (int c_ = 0; c_ < 2 && (m68k_cur = ctx[c_]); c_++)
+#else
+#define FOR_EACH_CPU
+#endif
+
 void cpu_init(void) {
-    m68k_init();
-    for (int i = 0; i < 256; i++) {
-        m68k.memory_map[i].read8 = 0;
-        m68k.memory_map[i].read16 = 0;
-        m68k.memory_map[i].write8 = 0;
-        m68k.memory_map[i].write16 = 0;
+#ifdef CPU68K_MULTI
+    ctx[0] = m68k_cur;
+    ctx[1] = &ctx_b;
+    m68k_cur = &ctx_b;
+    cpu68k_set_maps(maps_b);
+#endif
+    FOR_EACH_CPU {
+        m68k_init();
+        for (int i = 0; i < 256; i++) {
+            m68k.memory_map[i].read8 = 0;
+            m68k.memory_map[i].read16 = 0;
+            m68k.memory_map[i].write8 = 0;
+            m68k.memory_map[i].write16 = 0;
+        }
     }
 }
 
 void cpu_map(int bank, uint8_t *page) {
-    m68k.memory_map[bank].base = page;
-    cpu68k_set_page(bank, page, 1, 1);
+    FOR_EACH_CPU {
+        m68k.memory_map[bank].base = page;
+        cpu68k_set_page(bank, page, 1, 1);
+    }
 }
 
 void cpu_load(const cpu_state_t *s) {
+#ifdef CPU68K_MULTI
+    which ^= 1;
+    m68k_cur = ctx[which];
+    /* a canary in the other CPU */
+    for (int i = 0; i < 16; i++) ctx[which ^ 1]->dar[i] = 0xC0DE0000u + i;
+    ctx[which ^ 1]->pc = 0xC0DEC0DE;
+#endif
     m68k_set_reg(M68K_REG_SR, s->r[R_SR]);
     for (int i = 0; i < 8; i++) m68k_set_reg(M68K_REG_D0 + i, s->r[R_D0 + i]);
     for (int i = 0; i < 7; i++) m68k_set_reg(M68K_REG_A0 + i, s->r[R_A0 + i]);
@@ -42,6 +72,12 @@ void cpu_load(const cpu_state_t *s) {
 int cpu_step(void) {
     m68k.cycles = 0;
     cpu68k_run(1);
+#ifdef CPU68K_MULTI
+    steps[which]++;
+    for (int i = 0; i < 16; i++)
+        if (ctx[which ^ 1]->dar[i] != 0xC0DE0000u + i) { other_clobbered++; break; }
+    if (ctx[which ^ 1]->pc != 0xC0DEC0DE) other_clobbered++;
+#endif
     return (int)m68k.cycles / 7;
 }
 
@@ -54,4 +90,9 @@ void cpu_store(cpu_state_t *s) {
     s->r[R_PC] = m68k_get_reg(M68K_REG_PC);
 }
 
-void cpu_report(void) { printf("fallbacks to Musashi: %u\n", cpu68k_fallbacks); }
+void cpu_report(void) {
+    printf("fallbacks to Musashi: %u\n", cpu68k_fallbacks);
+#ifdef CPU68K_MULTI
+    printf("two CPUs: %u + %u steps, other CPU clobbered %u times\n", steps[0], steps[1], other_clobbered);
+#endif
+}

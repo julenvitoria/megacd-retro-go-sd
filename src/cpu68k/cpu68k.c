@@ -24,7 +24,7 @@ extern void cpu68k_exec(void);                  /* cpu68k_gen.S */
  * Gwenesis keeps the 68000 RAM in ITCM, at address 0.)
  * Entry 0 of the jump table is h_zero, which tells opcode 0000 (whose
  * handler is cpu68k_op0) from the end of the run. */
-uintptr_t cpu68k_maps[3][256];
+uintptr_t cpu68k_maps[3][256];       /* the first CPU's (see cpu68k_init) */
 const void **cpu68k_jt;
 const void *cpu68k_op0;
 
@@ -38,9 +38,10 @@ void cpu68k_set_page(int bank, const unsigned char *base, int rd, int wr) {
 #if defined(CPU68K_ALL_SLOW) || defined(CPU68K_SLOW_WR)
     wr = 0;
 #endif
-    cpu68k_maps[0][bank] = rd ? e : 0;
-    cpu68k_maps[1][bank] = wr ? e : 0;
-    cpu68k_maps[2][bank] = e;
+    uintptr_t (*maps)[256] = m68k.asm_maps;
+    maps[0][bank] = rd ? e : 0;
+    maps[1][bank] = wr ? e : 0;
+    maps[2][bank] = e;
 }
 
 /* Generic rule: a bank without handlers is plain memory. A host whose
@@ -53,15 +54,27 @@ void cpu68k_map_update(void) {
     }
 }
 
+/* For the current CPU (m68k). The jump table is shared and built once; the
+ * maps are per CPU: the first CPU gets cpu68k_maps unless it has some, a
+ * second one (CPU68K_MULTI) must be given its own with cpu68k_set_maps()
+ * before m68k_init(). */
+void cpu68k_set_maps(uintptr_t (*maps)[256]) {
+    m68k.asm_maps = maps;
+}
+
 void cpu68k_init(void) {
-    unsigned op = 0;
-    for (unsigned i = 0; i < cpu68k_rle_count; i++) {
-        unsigned n = cpu68k_rle[2 * i], h = cpu68k_rle[2 * i + 1];
-        while (n--) s_jt[op++] = cpu68k_handlers[h];
+    if (!cpu68k_jt) {
+        unsigned op = 0;
+        for (unsigned i = 0; i < cpu68k_rle_count; i++) {
+            unsigned n = cpu68k_rle[2 * i], h = cpu68k_rle[2 * i + 1];
+            while (n--) s_jt[op++] = cpu68k_handlers[h];
+        }
+        cpu68k_op0 = s_jt[0];
+        s_jt[0] = cpu68k_handlers[1];            /* handler 1 = h_zero */
+        cpu68k_jt = s_jt;
     }
-    cpu68k_op0 = s_jt[0];
-    s_jt[0] = cpu68k_handlers[1];                /* handler 1 = h_zero */
-    cpu68k_jt = s_jt;
+    if (!m68k.asm_maps)
+        m68k.asm_maps = cpu68k_maps;
     cpu68k_map_update();
 }
 
