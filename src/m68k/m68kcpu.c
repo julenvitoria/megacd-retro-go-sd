@@ -668,10 +668,22 @@ void s68k_set_int_ack_callback(int (*callback)(int int_level))
   m68k_cur = &s68k; cur_m68k_set_int_ack_callback(callback); m68k_cur = prev;
 }
 
+/* Genesis Plus GX's s68k_update_irq: mask is the Mega-CD's pending
+ * interrupt lines (scd.pending & enabled) >> 1, the level is the highest. */
 void s68k_update_irq(unsigned int mask)
 {
-  m68ki_cpu_core *prev = m68k_cur;
-  m68k_cur = &s68k; cur_m68k_update_irq(mask); m68k_cur = prev;
+  static const unsigned char irq_level[0x40] =
+  {
+    0, 1, 2, 2, 3, 3, 3, 3,
+    4, 4, 4, 4, 4, 4, 4, 4,
+    5, 5, 5, 5, 5, 5, 5, 5,
+    5, 5, 5, 5, 5, 5, 5, 5,
+    6, 6, 6, 6, 6, 6, 6, 6,
+    6, 6, 6, 6, 6, 6, 6, 6,
+    6, 6, 6, 6, 6, 6, 6, 6,
+    6, 6, 6, 6, 6, 6, 6, 6
+  };
+  s68k.int_level = irq_level[mask & 0x3f] << 8;
 }
 
 void s68k_set_irq(unsigned int int_level)

@@ -134,3 +134,5 @@ void mcd_audio(int16_t *out, int samples)
     }
   }
 }
+
+unsigned char *mcd_prg_ram(void) { return scd.prg_ram; }   /* debugging */

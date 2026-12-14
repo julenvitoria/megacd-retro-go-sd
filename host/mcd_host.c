@@ -229,6 +229,18 @@ int main(int argc, char **argv) {
         }
         if (mcd) mcd_audio(mix, len);
         if (wav) { fwrite(mix, 2, len, wav); wav_samples += len; }
+        if (mcd && getenv("MCD_TRACE") && fr % 30 == 29)
+            fprintf(stderr, "f%d main pc=%06x st=%x sr=%04x | sub pc=%06x st=%x cyc=%u\n", fr + 1,
+                    m68k_get_reg(M68K_REG_PC), m68k.stopped, m68k_get_reg(M68K_REG_SR),
+                    s68k_get_reg(M68K_REG_PC), s68k.stopped, s68k.cycles);
+        if (mcd && getenv("MCD_TRACE") && fr % 30 == 29) {
+            unsigned pc = s68k_get_reg(M68K_REG_PC) & 0x7fffe;
+            extern unsigned char *mcd_prg_ram(void);
+            unsigned char *p = mcd_prg_ram();
+            fprintf(stderr, "   sub sr=%04x int_level=%x code:", s68k_get_reg(M68K_REG_SR), s68k.int_level);
+            for (int i = -4; i < 12; i += 2) fprintf(stderr, " %04x", *(uint16_t *)(p + ((pc + i) & 0x7fffe)));
+            fprintf(stderr, "\n");
+        }
         if (fr % 30 == 29) {
             snprintf(path, sizeof path, "%s/f%05d.ppm", argv[2], fr + 1);
             write_ppm(path);
