@@ -52,6 +52,25 @@ chips. Si Musashi da, por ejemplo, 30 MHz, no llega: haría falta un 68000 en
 ensamblador (como el Cyclone de PicoDrive, que movía el Mega-CD en la GP2X a
 200 MHz), y detectar los bucles de espera del 68000 secundario.
 
+## Resultado en la consola (Zelda, 2026-12-14)
+
+| | |
+|---|---|
+| Memoria para datos | 1.047 KB (AHB 69 en vez de 79): quedan **87 KB** |
+| Musashi, tablas en RAM | **31,55 MHz** de 68000 |
+| Musashi, tablas en la flash | **31,64 MHz**: la caché hace que no cueste nada |
+
+- Las tablas pueden ir en la flash sin perder velocidad: 320 KB de RAM
+  ahorrados.
+- Con Musashi, los dos 68000 (20,2 MHz) se comerían el **64 %** del
+  procesador en un bucle sencillo, y el código real de un juego es más lento
+  (accesos a puertos, el chip de gráficos, el PCM). Con el VDP, el YM2612 y el
+  Z80 encima, **no llega**.
+- Haría falta un 68000 en ensamblador Thumb-2, 2 o 3 veces más rápido (como
+  Cyclone, que es ARM), y saltarse los bucles de espera del 68000 secundario.
+  Con eso los dos procesadores bajarían a un 20–30 %: posible, pero es el
+  trabajo de meses.
+
 ## Cómo repetirlo
 
     make                                   # McdProbe.bin
