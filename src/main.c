@@ -24,6 +24,7 @@
 #include "gw_core_bridge.h"
 
 #include "bench68k.h"
+#include "asm68k.h"
 
 extern uint32_t __CORE_BSS_END__, __RAM_EMU_START__;
 
@@ -110,7 +111,7 @@ void app_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot) {
     unsigned k_ram = (unsigned)((ram + image) >> 10), k_bon = (unsigned)(bonus_size >> 10);
     unsigned k_ahb = (unsigned)(ahb >> 10), k_dtc = (unsigned)(dtc >> 10), k_itc = (unsigned)(itc >> 10);
     unsigned total = k_ram + k_bon + k_ahb + k_dtc;
-    out("MEGA-CD PROBE 2\n\n");
+    out("MEGA-CD PROBE 3\n\n");
     out("Memory a core gets (KB)\n");
     out(" RAM_EMU %u (probe uses %u)\n", k_ram, (unsigned)(image >> 10));
     out(" LUT8 bonus %u  AHB %u  DTCM %u\n", k_bon, k_ahb, k_dtc);
@@ -152,6 +153,54 @@ void app_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot) {
         }
         out(" needed: MD 7.67, Mega-CD 7.67+12.5\n");
         out(" tables: %u KB jump + %u KB cycles\n", m68k_jt_size >> 10, m68k_cyc_size >> 10);
+    }
+
+    /* ---- 3. the assembly 68000 ---- */
+    if (ram64) {
+        out("68000 in assembly (probe's loop only)\n");
+        show();
+        static const char *const files[2] = { "/data/mcdprobe_t0.bin", "/data/mcdprobe_t1.bin" };
+        for (int itcm = 0; itcm < 2; itcm++) {
+            uint32_t (*run)(Ctx *, int32_t, void *const *) = itcm ? mcd68k_run_itcm : mcd68k_run;
+            const uint8_t *jt = NULL;
+            if (asm68k_write_table(files[itcm], itcm)) {
+                uint32_t got = 0;
+                jt = odroid_overlay_cache_file_in_flash(files[itcm], &got, false);
+                if (got != 0x40000) jt = NULL;
+            }
+            if (!jt) {
+                out(" %s: no table in flash\n", itcm ? "ITCM" : "RAM ");
+                continue;
+            }
+            /* the same million cycles on both: same registers? */
+            bench68k_setup(ram64);
+            uint32_t m = bench68k_run(1000000);
+            uint32_t mr[16];
+            for (int r = 0; r < 16; r++) mr[r] = bench68k_reg(r);
+            static Ctx c;
+            bench68k_setup(ram64);
+            asm68k_setup(&c, ram64);
+            uint32_t n = run(&c, 1000000, (void *const *)jt);
+            int same = (n == m) && c.stop == 0;
+            for (int r = 0; r < 8; r++) same &= (c.d[r] == mr[r]) && (c.a[r] == mr[8 + r]);
+            uint32_t ad0 = c.d[0], astop = c.stop;
+            /* speed */
+            bench68k_setup(ram64);
+            asm68k_setup(&c, ram64);
+            uint32_t t0 = HAL_GetTick(), cyc = 0;
+            while (HAL_GetTick() - t0 < 2000) {
+                cyc += run(&c, 20000, (void *const *)jt);
+                wdog_refresh();
+            }
+            uint32_t k = (uint32_t)((uint64_t)cyc / (HAL_GetTick() - t0));
+            out(" code in %s: %lu.%02lu MHz  %s\n", itcm ? "ITCM" : "RAM ",
+                (unsigned long)(k / 1000), (unsigned long)(k % 1000 / 10),
+                same ? "(= Musashi)" : "(DIFFERS)");
+            if (!same)
+                out("  cyc %lu/%lu d0 %lx/%lx stop %lu\n", (unsigned long)n, (unsigned long)m,
+                    (unsigned long)ad0, (unsigned long)mr[0], (unsigned long)astop);
+            show();
+        }
     }
 
     FILE *f = fopen("/data/mcdprobe.txt", "w");

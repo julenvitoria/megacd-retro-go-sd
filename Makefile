@@ -11,7 +11,11 @@ CORE_ENTRY := app_main
 CORE_C_SOURCES := \
 src/main.c \
 src/bench68k.c \
-src/m68k/m68kcpu.c
+src/m68k/m68kcpu.c \
+src/asm68k.c
+
+CORE_ASM_SOURCES := src/m68k_asm.S src/m68k_asm_itcm.S
+CORE_LDSCRIPT := probe.ld
 
 CORE_C_INCLUDES := -Isrc -Isrc/m68k
 OPT := -O2

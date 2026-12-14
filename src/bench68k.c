@@ -57,6 +57,8 @@ void bench68k_setup(uint8_t *ram64k) {
         m68k.memory_map[i].write16 = 0;
     }
     m68k_pulse_reset();
+    for (int r = 0; r < 8; r++) m68k_set_reg(M68K_REG_D0 + r, 0);   /* a reset keeps them */
+    for (int r = 0; r < 7; r++) m68k_set_reg(M68K_REG_A0 + r, 0);
 }
 
 /* Runs `cycles` 68000 cycles; returns how many ran. */
@@ -68,4 +70,9 @@ uint32_t bench68k_run(uint32_t cycles) {
 
 uint32_t bench68k_check(void) {    /* d0: loop iterations done */
     return m68k_get_reg(M68K_REG_D0);
+}
+
+/* Musashi's D0..D7 (0..7) and A0..A7 (8..15), to check the assembly one. */
+uint32_t bench68k_reg(int r) {
+    return m68k_get_reg(r < 8 ? M68K_REG_D0 + r : M68K_REG_A0 + (r - 8));
 }
