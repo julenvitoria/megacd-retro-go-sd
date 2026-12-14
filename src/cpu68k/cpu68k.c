@@ -9,34 +9,41 @@
 #define MUL (7)
 #include "m68kconf.h"
 #include "m68kcpu.h"
+#include <stdint.h>
 #include "cpu68k.h"
 
-extern void (*const *m68k_jt)(void);       /* m68kcpu.c */
 
 extern const void *const cpu68k_handlers[];     /* cpu68k_gen.S */
 extern const unsigned short cpu68k_rle[];       /* cpu68k_table.c */
 extern const unsigned int cpu68k_rle_count;
 extern void cpu68k_exec(void);                  /* cpu68k_gen.S */
 
-/* Read, write and fetch bases per 64 KB bank; NULL = go through the
- * memory_map handlers. Entry 0 of the jump table is h_zero, which tells
- * opcode 0000 (whose handler is cpu68k_op0) from the end of the run. */
-unsigned char *cpu68k_maps[3][256];
-#define cpu68k_rmap cpu68k_maps[0]
-#define cpu68k_wmap cpu68k_maps[1]
-#define cpu68k_fmap cpu68k_maps[2]
+/* Per 64 KB bank: read, write and fetch maps for the assembly. An entry is
+ * host base - (bank << 16), so that host = entry + (address & 0xFFFFFF);
+ * 0 = go through the memory_map handlers. (A host base of 0 exists:
+ * Gwenesis keeps the 68000 RAM in ITCM, at address 0.)
+ * Entry 0 of the jump table is h_zero, which tells opcode 0000 (whose
+ * handler is cpu68k_op0) from the end of the run. */
+uintptr_t cpu68k_maps[3][256];
 const void **cpu68k_jt;
 const void *cpu68k_op0;
-unsigned int cpu68k_fallbacks;
 
 static const void *s_jt[0x10000];
 
+void cpu68k_set_page(int bank, const unsigned char *base, int rd, int wr) {
+    uintptr_t e = (uintptr_t)base - ((uintptr_t)bank << 16);
+    cpu68k_maps[0][bank] = rd ? e : 0;
+    cpu68k_maps[1][bank] = wr ? e : 0;
+    cpu68k_maps[2][bank] = e;
+}
+
+/* Generic rule: a bank without handlers is plain memory. A host whose
+ * handlers are plain memory too (Gwenesis' ROM and RAM) sets its pages with
+ * cpu68k_set_page() after calling this. */
 void cpu68k_map_update(void) {
     for (int i = 0; i < 256; i++) {
         const cpu_memory_map *m = &m68k.memory_map[i];
-        cpu68k_fmap[i] = m->base;
-        cpu68k_rmap[i] = (m->read8 || m->read16) ? 0 : m->base;
-        cpu68k_wmap[i] = (m->write8 || m->write16) ? 0 : m->base;
+        cpu68k_set_page(i, m->base, !m->read8 && !m->read16, !m->write8 && !m->write16);
     }
 }
 
@@ -54,16 +61,8 @@ void cpu68k_init(void) {
 
 /* ---- called from the assembly ---- */
 
-/* An opcode the generator does not cover: Musashi runs it. */
-void cpu68k_fallback(unsigned op) {
-    cpu68k_fallbacks++;
-    REG_IR = op;
-    m68k_jt[op]();
-    USE_CYCLES(CYC_INSTRUCTION[op]);
-    /* STOP, or an SR change that lets an interrupt in: leave the asm loop. */
-    if (CPU_STOPPED || CPU_INT_LEVEL > FLAG_INT_MASK)
-        m68k.cycle_end = m68k.cycles;
-}
+/* Opcodes the generator does not cover run Musashi's handler:
+ * cpu68k_fallback() is at the end of m68kcpu.c (built with -DCPU68K). */
 
 unsigned cpu68k_read8(unsigned a) {
     const cpu_memory_map *m = &m68k.memory_map[(a >> 16) & 0xff];

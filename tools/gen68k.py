@@ -2,19 +2,24 @@
 """
 gen68k.py — generates the Thumb-2 68000 core (Cortex-M7).
 
-    tools/gen68k.py OUTDIR      -> OUTDIR/cpu68k_gen.S, OUTDIR/cpu68k_table.c
+    tools/gen68k.py OUTDIR MUSASHI_DIR
+        -> OUTDIR/cpu68k_gen.S, cpu68k_table.c, cpu68k_fallback.h
 
 One handler per (operation, size, addressing modes); register fields are
 decoded at run time. Opcodes without a native handler go to Musashi
-(cpu68k_fallback in src/cpu68k/cpu68k.c), so the core is complete from the
+(cpu68k_fallback at the end of src/m68k/m68kcpu.c, built with -DCPU68K)
+through a small thunk per Musashi handler, so the core is complete from the
 start and gets faster as families are added. Every family is checked with
 test68k/ (SingleStepTests on QEMU's Cortex-M7).
 
 Register use inside the core
     r0  opcode (from the dispatch)       r6  cycles left - 1 (master cycles)
-    r1  68000 address for memory access   r7  jump table (65536 + exit)
-    r2  value to write                    r8  read bases per 64 KB bank
-    r3  value read / scratch              r9  write bases per 64 KB bank
+    r1  68000 address for memory access   r7  jump table (65536 entries)
+    r2  value to write                    r8  maps per 64 KB bank: read,
+    r3  value read / scratch              r9  write (r8+1024), fetch (r8+2048)
+    A map entry is host base - (bank << 16), so host = entry + (address &
+    0xFFFFFF); 0 = through the memory_map handlers. (A base of 0 is real:
+    Gwenesis keeps the 68000 RAM in ITCM, at address 0.)
     r12 scratch                           r10 X flag in bit 29 (ARM C position)
     r4  &m68k.dar[0] (D0-D7, A0-A7...)    r11 0
     r5  host address of the next opcode word (the 68000 PC)
@@ -25,6 +30,7 @@ non-flag-setting encodings for their own arithmetic (the assembler keeps
 "add" and "adds" apart in unified syntax).
 """
 import os
+import re
 import sys
 
 MUL = 7          # master cycles per 68000 cycle (Gwenesis' unit)
@@ -174,7 +180,7 @@ class Handler:
         self.e('ubfx r12, r1, #16, #8',
                'ldr r3, [r8, r12, lsl #2]',
                'cbz r3, %s' % slow,
-               'uxth r12, r1')
+               'bic r12, r1, #0xFF000000')
         if size == 'b':
             self.e('eor r12, r12, #1',
                    'ldrb r3, [r3, r12]')
@@ -195,7 +201,7 @@ class Handler:
         self.e('ubfx r12, r1, #16, #8',
                'ldr r3, [r9, r12, lsl #2]',
                'cbz r3, %s' % slow,
-               'uxth r12, r1')
+               'bic r12, r1, #0xFF000000')
         if size == 'b':
             self.e('eor r12, r12, #1',
                    'strb r2, [r3, r12]')
@@ -315,7 +321,7 @@ class Handler:
         self.e('ubfx r12, %s, #16, #8' % reg,
                'add r3, r8, #2048',                # cpu68k_maps[2]: fetch
                'ldr r3, [r3, r12, lsl #2]',
-               'uxth r12, %s' % reg,
+               'bic r12, %s, #0xFF000000' % reg,
                'add r5, r3, r12',
                'sub r12, r5, %s' % reg,
                'str r12, [r4, #OFF_PCBIAS]')
@@ -1283,7 +1289,7 @@ PRELUDE = r'''
     ubfx r1, r0, #16, #8
     add r2, r8, #2048           @ cpu68k_maps[2]: fetch
     ldr r2, [r2, r1, lsl #2]
-    uxth r3, r0
+    bic r3, r0, #0xFF000000
     add r5, r2, r3
     sub r1, r5, r0
     str r1, [r4, #OFF_PCBIAS]
@@ -1341,11 +1347,15 @@ h_exit:
     SYNC_OUT
     pop {r4-r11, pc}
 
-/* Opcodes without a native handler: Musashi runs them. */
+/* Opcodes without a native handler: Musashi runs them. Each group of
+ * opcodes sharing a Musashi handler has a two-instruction thunk (f_N) that
+ * puts its index in r1 and comes here. */
     .thumb_func
 h_fallback:
+    mov r12, r1
     SYNC_OUT
-    bl cpu68k_fallback          @ r0 = opcode
+    mov r1, r12
+    bl cpu68k_fallback          @ (opcode, group): m68kcpu.c
     SYNC_IN
     DISPATCH_CHECK
 
@@ -1397,6 +1407,42 @@ cpu68k_wr32_slow:
 '''
 
 
+def musashi_tables(mdir):
+    """Musashi's opcode -> handler name and cycles (x7), from its tables."""
+    def items(path):
+        txt = open(path).read()
+        body = txt[txt.index('{') + 1:txt.rindex('}')]
+        body = re.sub(r'/\*.*?\*/', '', body, flags=re.S)
+        return [t.strip() for t in body.split(',') if t.strip()]
+    fns = items(os.path.join(mdir, 'm68ki_instruction_jump_table_full.h'))
+    cyc = [eval(t) for t in items(os.path.join(mdir, 'm68ki_cycles_full.h'))]
+    assert len(fns) == 65536 and len(cyc) == 65536, (len(fns), len(cyc))
+    return fns, cyc
+
+
+def gen_fallbacks(g, mdir, outdir):
+    """A thunk per (Musashi handler, cycles) for the opcodes left over."""
+    fns, cyc = musashi_tables(mdir)
+    groups = {}
+    for op in range(65536):
+        if g.table[op]:
+            continue
+        key = (fns[op], cyc[op])
+        if key not in groups:
+            idx = len(groups)
+            h = g.new('f%d' % idx)
+            h.e('movw r1, #%d' % idx, 'b.w h_fallback')
+            groups[key] = h
+        g.table[op] = groups[key].idx
+    with open(os.path.join(outdir, 'cpu68k_fallback.h'), 'w') as f:
+        f.write('/* Generated by tools/gen68k.py — do not edit. */\n')
+        f.write('static const cpu68k_fb_t cpu68k_fb[] = {\n')
+        for (fn, c), h in sorted(groups.items(), key=lambda kv: kv[1].idx):
+            f.write('  {%s, %d},\n' % (fn, c))
+        f.write('};\n')
+    return len(groups)
+
+
 def emit(g, outdir):
     lines = [PRELUDE]
     for i, h in enumerate(g.handlers):
@@ -1432,10 +1478,16 @@ def emit(g, outdir):
 
 
 def main():
-    outdir = sys.argv[1] if len(sys.argv) > 1 else '.'
+    args = sys.argv[1:]
+    if len(args) != 2:
+        sys.exit('usage: gen68k.py OUTDIR MUSASHI_DIR')
+    outdir, mdir = args
     g = Gen()
     for fam in FAMILIES:
         fam(g)
+    native = sum(1 for t in g.table if t)
+    ngroups = gen_fallbacks(g, mdir, outdir)
+    print('gen68k: %d/65536 opcodes native, %d Musashi groups' % (native, ngroups))
     emit(g, outdir)
 
 

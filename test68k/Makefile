@@ -32,9 +32,9 @@ build/cpu68k_offsets.h: ../src/cpu68k/offsets.c ../src/m68k/m68k.h
 	mkdir -p build
 	../src/cpu68k/gen_offsets.sh $(CC) $(CPU) -O2 $(DEFS) -I../src/m68k > $@
 
-build/cpu68k_gen.S build/cpu68k_table.c: $(GEN)
+build/cpu68k_gen.S build/cpu68k_table.c build/cpu68k_fallback.h: $(GEN)
 	mkdir -p build
-	python3 $(GEN) build
+	python3 $(GEN) build ../src/m68k
 
 musashi: build/harness_musashi.elf
 build/harness_musashi.elf: harness.c cpu_musashi.c start.S an500.ld $(MUSASHI)
@@ -42,8 +42,8 @@ build/harness_musashi.elf: harness.c cpu_musashi.c start.S an500.ld $(MUSASHI)
 
 asm: build/harness_asm.elf
 build/harness_asm.elf: harness.c cpu_asm.c start.S an500.ld $(MUSASHI) ../src/cpu68k/cpu68k.c \
-		build/cpu68k_offsets.h build/cpu68k_gen.S build/cpu68k_table.c
-	$(CC) $(CFLAGS) -DCPU68K_CHECK_ALL=1 start.S harness.c cpu_asm.c $(MUSASHI) \
+		build/cpu68k_offsets.h build/cpu68k_gen.S build/cpu68k_table.c build/cpu68k_fallback.h
+	$(CC) $(CFLAGS) -DCPU68K -DCPU68K_CHECK_ALL=1 start.S harness.c cpu_asm.c $(MUSASHI) \
 		../src/cpu68k/cpu68k.c build/cpu68k_gen.S build/cpu68k_table.c -o $@
 
 test: build/harness_asm.elf

@@ -5,7 +5,6 @@
 #include "m68k.h"
 #include "cpu68k.h"
 
-extern unsigned char *cpu68k_maps[3][256];
 
 const char *cpu_name = "cpu68k";
 
@@ -27,7 +26,7 @@ void cpu_init(void) {
 
 void cpu_map(int bank, uint8_t *page) {
     m68k.memory_map[bank].base = page;
-    cpu68k_maps[0][bank] = cpu68k_maps[1][bank] = cpu68k_maps[2][bank] = page;
+    cpu68k_set_page(bank, page, 1, 1);
 }
 
 void cpu_load(const cpu_state_t *s) {

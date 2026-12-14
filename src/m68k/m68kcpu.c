@@ -11,7 +11,7 @@ extern int vdp_68k_irq_ack(int int_level);
 /* ================================ INCLUDES ============================== */
 /* ======================================================================== */
 
-#ifndef BUILD_TABLES
+#if !defined(BUILD_TABLES) && !defined(CPU68K)   /* CPU68K: no 64K tables */
   #ifndef TABLES_FULL
     #include "m68ki_cycles.h"
   #else
@@ -26,10 +26,12 @@ extern int vdp_68k_irq_ack(int int_level);
 
 /* Mega-CD probe: the two big tables through pointers, so the probe can move
  * them to the external flash and measure the cost. */
+#ifndef CPU68K
 const unsigned char *m68k_cyc = m68ki_cycles;
 void (*const *m68k_jt)(void) = m68ki_instruction_jump_table;
 const unsigned int m68k_jt_size = sizeof(m68ki_instruction_jump_table);
 const unsigned int m68k_cyc_size = sizeof(m68ki_cycles);
+#endif
 
 /* ======================================================================== */
 /* ================================= DATA ================================= */
@@ -230,6 +232,7 @@ void m68k_set_irq(unsigned int int_level)
 #endif
 }
 
+#ifndef CPU68K
 /* IRQ latency (Fatal Rewind, Sesame's Street Counting Cafe)*/
 void m68k_set_irq_delay(unsigned int int_level)
 {
@@ -265,7 +268,17 @@ void m68k_set_irq_delay(unsigned int int_level)
   /* Check interrupt mask to process IRQ  */
   m68ki_check_interrupts(); /* Level triggered (IRQ) */
 }
+#endif /* !CPU68K */
 
+#ifdef CPU68K
+/* The Thumb-2 core (src/cpu68k) runs the CPU; Musashi keeps the state and
+ * the handlers of the opcodes the core does not implement natively. */
+extern void cpu68k_run(unsigned int cycles);
+void m68k_run(unsigned int cycles)
+{
+  cpu68k_run(cycles);
+}
+#else
 void m68k_run(unsigned int cycles) 
 {
     //  printf("m68K_run current_cycles=%d add=%d STOP=%x\n",m68k.cycles,cycles,CPU_STOPPED);
@@ -324,10 +337,14 @@ void m68k_run(unsigned int cycles)
   }
 }
 
+#endif /* !CPU68K */
+
+#ifndef CPU68K
 int m68k_cycles(void)
 {
   return CYC_INSTRUCTION[REG_IR];
 }
+#endif
 
 int m68k_cycles_run(void)
 {
@@ -465,3 +482,29 @@ void gwenesis_m68k_load_state(FILE *file, int ss_version) {
 /* ======================================================================== */
 /* ============================== END OF FILE ============================= */
 /* ======================================================================== */
+
+#ifdef CPU68K
+/* ======================================================================== */
+/* ================ Musashi handlers for the Thumb-2 core ================= */
+/* ======================================================================== */
+
+/* cpu68k_fallback.h (tools/gen68k.py): the Musashi handler and cycles of
+ * every group of opcodes the core does not run natively. */
+typedef struct { void (*fn)(void); unsigned short cyc; } cpu68k_fb_t;
+#include "cpu68k_fallback.h"
+
+unsigned int cpu68k_fallbacks;
+unsigned int cpu68k_cur_cyc;
+
+void cpu68k_fallback(unsigned int op, unsigned int idx)
+{
+  cpu68k_fallbacks++;
+  REG_IR = op;
+  cpu68k_cur_cyc = cpu68k_fb[idx].cyc;
+  cpu68k_fb[idx].fn();
+  USE_CYCLES(cpu68k_fb[idx].cyc);
+  /* STOP, or an SR change that lets an interrupt in: leave the asm loop. */
+  if (CPU_STOPPED || CPU_INT_LEVEL > FLAG_INT_MASK)
+    m68k.cycle_end = m68k.cycles;
+}
+#endif

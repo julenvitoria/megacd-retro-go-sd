@@ -23670,7 +23670,9 @@ static void m68k_op_unlk_32(void)
 /* ========================= OPCODE TABLE BUILDER ========================= */
 /* ======================================================================== */
 
-#ifndef BUILD_TABLES
+#if defined(CPU68K)
+  /* no jump table: see cpu68k_fallback.h */
+#elif !defined(BUILD_TABLES)
 
   #ifndef TABLES_FULL
     #include "m68ki_instruction_jump_table.h"
