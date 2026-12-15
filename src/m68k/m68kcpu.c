@@ -1,3 +1,4 @@
+#include "mcd_prof.h"
 /* ======================================================================== */
 /*                            MAIN 68K CORE                                 */
 /* ======================================================================== */
@@ -45,7 +46,7 @@ extern int mcd_refresh_on;
 
 #if !defined(BUILD_TABLES) && !defined(CPU68K)   /* CPU68K: no 64K tables */
   #ifndef TABLES_FULL
-    #include "m68ki_cycles.h"
+#include "m68ki_cycles.h"
   #else
     #include "m68ki_cycles_full.h"
   #endif
@@ -631,8 +632,10 @@ void m68k_set_irq(unsigned int int_level)
 
 void m68k_run(unsigned int cycles)
 {
+  PROF_ENTER(PROF_MAIN);
   m68ki_cpu_core *prev = m68k_cur;
   m68k_cur = &m68k; cur_m68k_run(cycles); m68k_cur = prev;
+  PROF_LEAVE();
 }
 
 
@@ -720,8 +723,10 @@ void s68k_set_irq(unsigned int int_level)
 
 void s68k_run(unsigned int cycles)
 {
+  PROF_ENTER(PROF_SUB);
   m68ki_cpu_core *prev = m68k_cur;
   m68k_cur = &s68k; cur_m68k_run(cycles); m68k_cur = prev;
+  PROF_LEAVE();
 }
 
 

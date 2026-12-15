@@ -94,7 +94,7 @@ CORE_C_DEFS := \
 -DBLIP_MONO \
 -DYM2612_CONST_TABLES \
 -DBUS_DISABLE_LOGGING=1 \
--DMCD_BUILD_ID=$(BUILD_ID) \
+-DMCD_BUILD_ID=$(BUILD_ID) -DMCD_PROF \
 $(CPU68K_DEFS)
 
 # make HUD=1: frame counter (16 bits) in the top-left corner, for gwemu runs

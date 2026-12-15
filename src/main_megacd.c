@@ -42,6 +42,7 @@
 #include "gwenesis_vdp.h"
 #include "mcd.h"
 #include "mcd_blip.h"
+#include "mcd_prof.h"
 
 #include "gw_core_bridge.h"
 #include "md_i18n.h"
@@ -220,14 +221,61 @@ static void megacd_sound_submit(void)
 
 static unsigned int clut[256];
 
+/* ------------------------------------------------------------------ */
+/* profiler (pause menu: Profiler)                                     */
+/* ------------------------------------------------------------------ */
+
+unsigned mcd_prof_cat, mcd_prof_t0, mcd_prof_acc[PROF_N];
+uint32_t get_SystemCoreClock(void);   /* firmware ABI */
+static bool prof_show;
+static char prof_str[2] = "\x05";
+static char prof_line[2][48];
+
+/* every 30 frames: the mean of each part in tenths of a millisecond */
+static void megacd_prof_frame(void)
+{
+  static unsigned frames;
+  if (++frames < 30) return;
+  unsigned mhz = get_SystemCoreClock() / 1000000;
+  unsigned v[PROF_N];
+  (void)mcd_prof_enter(mcd_prof_cat);
+  for (int i = 0; i < PROF_N; i++) {
+    v[i] = mcd_prof_acc[i] / (mhz * 100 * frames);   /* cycles -> 0.1 ms a frame */
+    mcd_prof_acc[i] = 0;
+  }
+  frames = 0;
+  snprintf(prof_line[0], sizeof prof_line[0], "68k%3u sub%3u z80%3u vdp%3u",
+           v[PROF_MAIN], v[PROF_SUB], v[PROF_Z80], v[PROF_VDP]);
+  snprintf(prof_line[1], sizeof prof_line[1], "fm%3u psg%3u cd%3u out%3u wt%3u",
+           v[PROF_FM], v[PROF_PSG], v[PROF_CD], v[PROF_OUT], v[PROF_WAIT]);
+}
+
+static void megacd_prof_draw(void)
+{
+  if (!prof_show) return;
+  odroid_overlay_draw_text(0, 240 - 16, 320, prof_line[0], C_GW_YELLOW, C_GW_RED);
+  odroid_overlay_draw_text(0, 240 - 8, 320, prof_line[1], C_GW_YELLOW, C_GW_RED);
+}
+
+static bool megacd_submenu_prof(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
+{
+  (void)repeat;
+  if (event == ODROID_DIALOG_PREV || event == ODROID_DIALOG_NEXT) prof_show = !prof_show;
+  strcpy(option->value, prof_show ? "\x06" : "\x05");
+  return event == ODROID_DIALOG_ENTER;
+}
+
+/* normal and highlight colours (gwenesis_vdp_gfx.c): the firmware darkens
+   them into the shadows. With 128 colours an upload is cheap (the darkening
+   map is a table; with 256 it was a nearest-colour search, ~3 ms a frame). */
 static void megacd_palette(void)
 {
   gwenesis_vdp_lut8_clut(clut);
 #ifdef MCD_HUD
-  clut[0xfe] = 0xffffff;
-  clut[0xfd] = 0x800000;
+  clut[0x7e] = 0xffffff;
+  clut[0x7d] = 0x800000;
 #endif
-  lcd_set_clut((const uint32_t *)clut, 256);
+  lcd_set_clut((const uint32_t *)clut, 128);
 }
 
 #ifdef MCD_HUD
@@ -239,7 +287,7 @@ static void megacd_hud(void)
   frames++;
   for (int b = 0; b < 16; b++)
     for (int y = 0; y < 6; y++)
-      memset(&fb[y * 320 + b * 8], (frames >> (15 - b)) & 1 ? 0xfe : 0xfd, 7);
+      memset(&fb[y * 320 + b * 8], (frames >> (15 - b)) & 1 ? 0x7e : 0x7d, 7);
 }
 #endif
 
@@ -390,7 +438,7 @@ static void megacd_frame(void)
     }
     mcd_line(system_clock + VDP_CYCLES_PER_LINE);
     z80_run((int)(system_clock + VDP_CYCLES_PER_LINE));
-    if (drawFrame) gwenesis_vdp_render_line(line);
+    if (drawFrame) { PROF_ENTER(PROF_VDP); gwenesis_vdp_render_line(line); PROF_LEAVE(); }
     system_clock += VDP_CYCLES_PER_LINE;
   }
   skip_first_vint = 0;
@@ -468,6 +516,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
   hint_counter = 0xff;
   skip_first_vint = 1;
 
+  common_emu_enable_dwt_cycles();
   lcd_wait_for_vblank();
   audio_start_playing(gwenesis_audio_buffer_lenght);
 
@@ -481,21 +530,32 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     }
     odroid_dialog_choice_t options[] = {
       {300, gw_i18n(md_i18n_reset), NULL, 1, &megacd_submenu_reset},
+      {301, "Profiler", prof_str, 1, &megacd_submenu_prof},
       ODROID_DIALOG_CHOICE_LAST};
     common_emu_input_loop(&joystick, options, &megacd_repaint);
     common_emu_input_loop_handle_turbo(&joystick);
     common_emu_frame_loop();
 
     megacd_frame();
-    megacd_sound_submit();
-    megacd_palette();
+    {
+      PROF_ENTER(PROF_OUT);
+      megacd_sound_submit();
+      megacd_palette();
 #ifdef MCD_HUD
-    megacd_hud();
+      megacd_hud();
 #endif
-    common_ingame_overlay();
-    lcd_swap();
+      megacd_prof_frame();
+      megacd_prof_draw();
+      common_ingame_overlay();
+      lcd_swap();
+      PROF_LEAVE();
+    }
     common_emu_state.pause_frames = 0;
     common_emu_state.skip_frames = 0;
-    common_emu_sound_sync(false);
+    {
+      PROF_ENTER(PROF_WAIT);
+      common_emu_sound_sync(false);
+      PROF_LEAVE();
+    }
   }
 }
