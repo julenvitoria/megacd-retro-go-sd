@@ -110,7 +110,7 @@ SECTIONS
   .xip XIP_VMA :
   {
     __xip_start = .;
-    *(.text*)
+    *(.text*) *(.xtext*)
     *(.rodata*)
     . = ALIGN(16);
     __xip_end = .;

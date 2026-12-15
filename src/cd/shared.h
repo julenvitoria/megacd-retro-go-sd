@@ -81,6 +81,19 @@ typedef union
 #define SCD_MUL 7                            /* units per sub 68000 cycle */
 #define SCD_CLK(x) ((x) * SCD_MUL / 4)       /* GPGX SCD clocks -> ours */
 #define MCYCLES_PER_LINE 3420
+
+/* one CPU's cycles of this frame in the other's clock: whole lines, then the
+ * rest of the line. Our SCD clock is finer than Genesis Plus GX's, so its
+ * cycles * SCYCLES_PER_LINE / MCYCLES_PER_LINE overflows 32 bits from line
+ * 226 on: the CPU that was woken up there went back almost a whole frame and
+ * ran it in one go (Snatcher lost its boot handshake, now and then). */
+static inline unsigned int mcd_clk(unsigned int c, unsigned int from, unsigned int to)
+{
+  unsigned int lines = c / from;
+  return lines * to + (c - lines * from) * to / from;
+}
+#define MCD_M2S(c) mcd_clk((c), MCYCLES_PER_LINE, SCYCLES_PER_LINE)
+#define MCD_S2M(c) mcd_clk((c), SCYCLES_PER_LINE, MCYCLES_PER_LINE)
 #define MCLOCK_NTSC 53693175
 #define MCLOCK_PAL  53203424
 extern unsigned int mcd_master_clock;        /* GPGX's system_clock (Hz) */
@@ -132,12 +145,15 @@ extern mcd_config_t config;
 /* ---- sound: PCM and CD-DA output (GPGX uses blip_buf; see mcd_sound.c) ---- */
 #include "mcd_blip.h"
 
-/* ---- savestates (GPGX state.h) ---- */
+/* ---- savestates (GPGX state.h): to a file, no buffer (mcd_state.c) ---- */
+void mcd_state_write(const void *p, unsigned int n);
+void mcd_state_read(void *p, unsigned int n);
+void mcd_state_cpu(m68ki_cpu_core *cpu, int load);
 #define load_param(param, size) \
-  memcpy(param, &state[bufferptr], size); \
+  mcd_state_read(param, size); \
   bufferptr+= size;
 #define save_param(param, size) \
-  memcpy(&state[bufferptr], param, size); \
+  mcd_state_write(param, size); \
   bufferptr+= size;
 
 /* ---- logging ---- */

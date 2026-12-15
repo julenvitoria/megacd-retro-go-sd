@@ -233,8 +233,10 @@ void pcm_update(unsigned int samples)
     pcm_run(clocks);
   }
 
-  /* reset PCM master clocks counter */
-  pcm.cycles = 0;
+  /* reset PCM master clocks counter. GW_MCD: what a write at the end of the
+     frame ran in excess counts in the next one; forgotten, it piled up in the
+     buffer until it went past its end */
+  pcm.cycles = blip_clocks_ahead(snd.blips[1], samples) * PCM_SCYCLES_RATIO;
 }
 
 void pcm_write(unsigned int address, unsigned char data, unsigned int cycles)

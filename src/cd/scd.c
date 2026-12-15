@@ -423,6 +423,8 @@ static void word_ram_s68k_write_word(unsigned int address, unsigned int data)
 /*--------------------------------------------------------------------------*/
 /* internal backup RAM (8KB)                                                */
 /*--------------------------------------------------------------------------*/
+unsigned char mcd_bram_written;                /* frames until it is saved (src/main_megacd.c) */
+
 static unsigned int bram_read_byte(unsigned int address)
 {
   /* LSB only */
@@ -445,12 +447,14 @@ static void bram_write_byte(unsigned int address, unsigned int data)
   if (address & 0x01)
   {
     scd.bram[(address >> 1) & 0x1fff] = data;
+    mcd_bram_written = 60;
   }
 }
 
 static void bram_write_word(unsigned int address, unsigned int data)
 {
   scd.bram[(address >> 1) & 0x1fff] = data & 0xff;
+  mcd_bram_written = 60;
 }
 
 /*--------------------------------------------------------------------------*/
@@ -500,7 +504,7 @@ static void s68k_poll_detect(unsigned int reg_mask)
 static void s68k_poll_sync(unsigned int reg_mask)
 {
   /* relative MAIN-CPU cycle counter */
-  unsigned int cycles = (s68k.cycles * MCYCLES_PER_LINE) / SCYCLES_PER_LINE;
+  unsigned int cycles = MCD_S2M(s68k.cycles);
 
   if (!m68k.stopped)
   {
@@ -538,7 +542,7 @@ static void m68k_sync(void)
     if (!m68k.cycle_end)
     {
       /* relative MAIN-CPU cycle counter */
-      unsigned int cycles = (s68k.cycles * MCYCLES_PER_LINE) / SCYCLES_PER_LINE;
+      unsigned int cycles = MCD_S2M(s68k.cycles);
 
       /* sync MAIN-CPU with SUB-CPU */
       m68k_run(cycles);
@@ -1958,7 +1962,7 @@ void scd_update(unsigned int cycles)
     {
       /* adjust Sub-CPU and Main-CPU end cycle counters up to Timer interrupt occurence */
       s68k_run_cycles = scd.timer;
-      m68k_end_cycles = ((scd.cycles + s68k_run_cycles) * MCYCLES_PER_LINE) / SCYCLES_PER_LINE;
+      m68k_end_cycles = MCD_S2M(scd.cycles + s68k_run_cycles);
     }
     else
     {
@@ -2063,7 +2067,6 @@ void scd_end_frame(unsigned int cycles)
 int scd_context_save(uint8 *state)
 {
   uint16 tmp16;
-  uint32 tmp32;
   int bufferptr = 0;
 
   /* internal harware */
@@ -2093,40 +2096,12 @@ int scd_context_save(uint8 *state)
   save_param(scd.wram[0], 0x20000);
   save_param(scd.wram[1], 0x20000);
 
-  /* MAIN-CPU & SUB-CPU polling */
-  save_param(&m68k.poll, sizeof(m68k.poll));
-  save_param(&s68k.poll, sizeof(s68k.poll));
-
   /* H-INT default vector */
   tmp16 = HINT_VEC(0x72);
   save_param(&tmp16, 2);
 
-  /* SUB-CPU registers */
-  tmp32 = s68k_get_reg(M68K_REG_D0);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_D1);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_D2);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_D3);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_D4);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_D5);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_D6);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_D7);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_A0);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_A1);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_A2);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_A3);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_A4);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_A5);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_A6);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_A7);  save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_PC);  save_param(&tmp32, 4);
-  tmp16 = s68k_get_reg(M68K_REG_SR);  save_param(&tmp16, 2); 
-  tmp32 = s68k_get_reg(M68K_REG_USP); save_param(&tmp32, 4);
-  tmp32 = s68k_get_reg(M68K_REG_ISP); save_param(&tmp32, 4);
-
-  /* SUB-CPU internal state */
-  save_param(&s68k.cycles, sizeof(s68k.cycles));
-  save_param(&s68k.int_level, sizeof(s68k.int_level));
-  save_param(&s68k.stopped, sizeof(s68k.stopped));
+  /* SUB-CPU (GW_MCD: as it is; the MAIN-CPU is in mcd_state.c) */
+  mcd_state_cpu(&s68k, 0);
 
   /* GW_MCD: no bootable MD cartridge (cd_cart.c) */
 
@@ -2137,7 +2112,6 @@ int scd_context_load(uint8 *state, char *version)
 {
   int i;
   uint16 tmp16;
-  uint32 tmp32;
   int bufferptr = 0;
 
   /* internal harware */
@@ -2201,12 +2175,6 @@ int scd_context_load(uint8 *state, char *version)
       {
         /* Word-RAM 1 data mapped at $200000-$21FFFF */
         map_bank_main(i, 1);
-        m68k.memory_map[i].read8   = NULL;
-        m68k.memory_map[i].read16  = NULL;
-        m68k.memory_map[i].write8  = NULL;
-        m68k.memory_map[i].write16 = NULL;
-        zbank_memory_map[i].read   = NULL;
-        zbank_memory_map[i].write  = NULL;
       }
 
       for (i=scd.cartridge.boot+0x22; i<scd.cartridge.boot+0x24; i++)
@@ -2234,10 +2202,6 @@ int scd_context_load(uint8 *state, char *version)
       {
         /* Word-RAM 0 data mapped at $0C0000-$0DFFFF */
         map_bank_sub(i, 0);
-        s68k.memory_map[i].read8   = NULL;
-        s68k.memory_map[i].read16  = NULL;
-        s68k.memory_map[i].write8  = NULL;
-        s68k.memory_map[i].write16 = NULL;
       }
     }
     else
@@ -2247,12 +2211,6 @@ int scd_context_load(uint8 *state, char *version)
       {
         /* Word-RAM 0 data mapped at $200000-$21FFFF */
         map_bank_main(i, 0);
-        m68k.memory_map[i].read8   = NULL;
-        m68k.memory_map[i].read16  = NULL;
-        m68k.memory_map[i].write8  = NULL;
-        m68k.memory_map[i].write16 = NULL;
-        zbank_memory_map[i].read   = NULL;
-        zbank_memory_map[i].write  = NULL;
       }
 
       for (i=scd.cartridge.boot+0x22; i<scd.cartridge.boot+0x24; i++)
@@ -2280,10 +2238,6 @@ int scd_context_load(uint8 *state, char *version)
       {
         /* Word-RAM 1 data mapped at $0C0000-$0DFFFF */
         map_bank_sub(i, 1);
-        s68k.memory_map[i].read8   = NULL;
-        s68k.memory_map[i].read16  = NULL;
-        s68k.memory_map[i].write8  = NULL;
-        s68k.memory_map[i].write16 = NULL;
       }
     }
   }
@@ -2351,40 +2305,11 @@ int scd_context_load(uint8 *state, char *version)
     }
   }
 
-  /* MAIN-CPU & SUB-CPU polling */
-  load_param(&m68k.poll, sizeof(m68k.poll));
-  load_param(&s68k.poll, sizeof(s68k.poll));
-
   /* H-INT default vector */
   load_param(&tmp16, 2);
   HINT_VEC(0x72) = tmp16;
 
-  /* SUB-CPU registers */
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_D0, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_D1, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_D2, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_D3, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_D4, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_D5, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_D6, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_D7, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_A0, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_A1, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_A2, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_A3, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_A4, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_A5, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_A6, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_A7, tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_PC, tmp32);  
-  load_param(&tmp16, 2); s68k_set_reg(M68K_REG_SR, tmp16);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_USP,tmp32);
-  load_param(&tmp32, 4); s68k_set_reg(M68K_REG_ISP,tmp32);
-
-  /* SUB-CPU internal state */
-  load_param(&s68k.cycles, sizeof(s68k.cycles));
-  load_param(&s68k.int_level, sizeof(s68k.int_level));
-  load_param(&s68k.stopped, sizeof(s68k.stopped));
+  mcd_state_cpu(&s68k, 1);
 
   /* GW_MCD: no bootable MD cartridge hardware (cd_cart.c) */
 

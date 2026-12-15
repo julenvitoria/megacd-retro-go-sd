@@ -2,8 +2,64 @@
 
 [English](README.md)
 
-Trabajo previo para un core de Sega Mega-CD en Retro-Go SD. Todavía no
-ejecuta juegos de Mega-CD.
+Core de Sega Mega-CD / Sega CD para Retro-Go SD. Ya ejecuta juegos, pero
+sigue en obras: mira lo que falta más abajo.
+
+## Cómo se usa
+
+- **El core:** `megacd.bin` en `/cores/`.
+- **La BIOS:** en `/bios/megacd/`, con estos nombres:
+  `bios_CD_U.bin` (EE. UU.), `bios_CD_E.bin` (Europa) y `bios_CD_J.bin`
+  (Japón). El core elige la de la región del disco; si no está, usa otra.
+  Al arrancar comprueba el archivo: si no es una BIOS de Mega-CD, lo dice y
+  vuelve al menú; si es una versión desconocida o modificada, avisa y sigue.
+- **Los juegos:** en `/roms/megacd/`, en `.cue` con sus `.bin` o `.iso` y la
+  música en `.wav` o `.bin`, sin comprimir. Ni MP3, ni OGG, ni CHD. Cada juego
+  puede ir en su carpeta.
+- **Los botones:** B es la A del mando, A es la B y GAME es START. La C es
+  START en la consola de Zelda y PAUSE/SET en la de Mario, donde el menú se
+  abre con TIME.
+
+### Las partidas guardadas
+
+Lo que el juego guarda en la memoria del Mega-CD se conserva en
+`/data/megacd/`, en un archivo `.sram` de 8 KB por juego (el mismo para todos sus
+discos). Se escribe un segundo después de que el juego guarde: espera ese segundo
+antes de apagar.
+
+### Los estados de Retro-Go
+
+«Guardar y Continuar», «Guardar y Salir» y «Volver a Cargar Guardado» guardan y
+recuperan la partida en el punto exacto. Cada estado ocupa 1 MB y tarda unos 4
+segundos en escribirse; cargarlo, menos de uno.
+
+- Un estado solo vale con la BIOS con la que se guardó.
+- Si se guardó con otro disco puesto, el core pone ese disco.
+- Cargar un estado no toca las partidas guardadas del Mega-CD (el `.sram`).
+
+### Juegos de varios discos
+
+Cuando el juego pida otro disco, abre el menú con PAUSE/SET, entra en
+Opciones y elige **Cambiar disco**: el número de la derecha es el disco que va a
+entrar. Cierra el menú, espera un par de segundos (la bandeja se abre y se
+cierra) y pulsa lo que pida el juego.
+
+La opción solo sale si el core encuentra el otro disco. Para eso los nombres
+tienen que ser **iguales salvo el número**, que va detrás de `Disc`, `Disk` o
+`CD`:
+
+```
+/roms/megacd/Night Trap Disc 1/Night Trap Disc 1.cue
+/roms/megacd/Night Trap Disc 2/Night Trap Disc 2.cue
+```
+
+También valen los dos en la misma carpeta. El número es de una cifra (1 a 9).
+
+## Qué falta
+
+- El cartucho de memoria para partidas.
+- El mando de 6 botones, el segundo mando y los CD+G.
+- Velocidad en los juegos más pesados.
 
 ## Qué hay
 

@@ -345,7 +345,8 @@ int main(int argc, char **argv) {
     mcd_wlog = getenv("MCD_WLOG") != NULL;
     if (getenv("MCD_Z80_BATCH")) z80_batch = atoi(getenv("MCD_Z80_BATCH"));
     memset(screen8, GWENESIS_LUT8_BLACK, sizeof screen8);
-    for (int fr = 0; fr < frames; fr++) {
+    int load_at = getenv("MCD_LOAD_AT") ? atoi(getenv("MCD_LOAD_AT")) : -1;
+    for (int fr = 0; fr < frames || load_at >= 0; fr++) {
         if (getenv("MCD_FRAMES")) fprintf(stderr, "FRAME %d\n", fr);
 #ifdef MCD_WATCH
         mcd_watch_frame = fr;
@@ -354,6 +355,30 @@ int main(int argc, char **argv) {
         for (int i = 0; i < npress; i++)
             if (fr >= press_at[i] && fr < press_at[i] + 6) pad &= ~(1 << press_bit[i]);
         host_pad = pad;
+        if (mcd && getenv("MCD_STATE")) {   /* MCD_STATE=FILE, with MCD_SAVE_AT=FRAME or MCD_LOAD_AT=FRAME */
+            int extra[2] = { hint_counter, skip_first_vint };
+            unsigned disc;
+            if (getenv("MCD_SAVE_AT") && fr == atoi(getenv("MCD_SAVE_AT"))) {
+                FILE *o = fopen(getenv("MCD_STATE"), "wb");
+                fprintf(stderr, "STATE saved: %d\n", mcd_state_save(o, 0, extra, sizeof extra));
+                fseek(o, 0, SEEK_END);
+                fwrite(mcd_bram(), 1, 0x2000, o);   /* (the console keeps it in its own file) */
+                fclose(o);
+            }
+            if (load_at >= 0 && fr == load_at) {
+                load_at = -1;
+                FILE *o = fopen(getenv("MCD_STATE"), "rb");
+                fseek(o, -0x2000, SEEK_END);
+                if (fread(mcd_bram(), 1, 0x2000, o) != 0x2000) fprintf(stderr, "no backup RAM\n");
+                int ok = mcd_state_check(o, &disc);
+                if (ok) ok = mcd_state_load(o, extra, sizeof extra);
+                fprintf(stderr, "STATE loaded: %d\n", ok);
+                fclose(o);
+                hint_counter = extra[0]; skip_first_vint = extra[1];
+                if (getenv("MCD_FRAME0")) { fr = atoi(getenv("MCD_FRAME0")); }   /* the frame it was saved at */
+            }
+        }
+        if (getenv("MCD_SWAP") && fr == atoi(getenv("MCD_SWAP_AT"))) mcd_swap_cd(getenv("MCD_SWAP"));
         run_frame();
         unsigned len = lines_per_frame * VDP_CYCLES_PER_LINE / AUDIO_FREQ_DIVISOR;
         static int16_t mix[2048];

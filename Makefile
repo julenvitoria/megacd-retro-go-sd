@@ -27,7 +27,7 @@ G := src/gwenesis/src
 M68K_DIR := src/m68k
 GEN_DIR  := build/gen
 CPU68K_CC := $(if $(GCC_PATH),$(GCC_PATH)/)arm-none-eabi-gcc
-CPU68K_DEFS := -DLSB_FIRST -DTARGET_GNW -DCPU68K -DCPU68K_MULTI -DCPU68K_CONST_JT -DCPU68K_ITCM_JT -DGWENESIS_MCD -DCPU68K_IDLE_SKIP
+CPU68K_DEFS := -DLSB_FIRST -DTARGET_GNW -DCPU68K -DCPU68K_MULTI -DCPU68K_CONST_JT -DCPU68K_ITCM_JT -DGWENESIS_MCD -DCPU68K_IDLE_SKIP -DCPU68K_PROF_H='"mcd_prof.h"'
 CPU68K_GEN := $(shell mkdir -p $(GEN_DIR)/new && \
   python3 tools/gen68k.py $(GEN_DIR)/new $(M68K_DIR) >/dev/null && \
   src/cpu68k/gen_offsets.sh $(CPU68K_CC) -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 \
@@ -60,6 +60,7 @@ src/cd/cdd.c \
 src/cd/gfx.c \
 src/cd/mcd.c \
 src/cd/mcd_main.c \
+src/cd/mcd_state.c \
 src/cd/pcm.c \
 src/cd/scd.c \
 src/main_megacd.c \

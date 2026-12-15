@@ -204,6 +204,13 @@ void blip_set_rates( blip_t* m, double clock_rate, double sample_rate )
 	have been rounded down in the floating-point calculation. */
 }
 
+/* GW_MCD: all of it, with no pointers inside (BLIP_MONO) */
+void *blip_memory( blip_t* m, unsigned int *size )
+{
+	*size = sizeof *m + (m->size + buf_extra) * sizeof (buf_t);
+	return m;
+}
+
 void blip_clear( blip_t* m )
 {
 	/* We could set offset to 0, factor/2, or factor-1. 0 is suitable if
@@ -238,6 +245,13 @@ int blip_clocks_needed( const blip_t* m, int samples )
 		return 0;
 
 	return (needed - m->offset + m->factor - 1) / m->factor;
+}
+
+/* GW_MCD: clocks already run past that many samples */
+int blip_clocks_ahead( const blip_t* m, int samples )
+{
+	fixed_t needed = (fixed_t) samples * time_unit;
+	return m->offset > needed ? (m->offset - needed) / m->factor : 0;
 }
 
 void blip_end_frame( blip_t* m, unsigned t )

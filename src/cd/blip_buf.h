@@ -49,6 +49,8 @@ void blip_add_delta_fast( blip_t*, unsigned int clock_time, int delta );
 /** Length of time frame, in clocks, needed to make sample_count additional
 samples available. */
 int blip_clocks_needed( const blip_t*, int sample_count );
+void *blip_memory( blip_t*, unsigned int *size );           /* GW_MCD: for the save states */
+int blip_clocks_ahead( const blip_t*, int sample_count );   /* GW_MCD */
 
 enum { /** Maximum number of samples that can be generated from one time frame. */
 blip_max_frame = 4000 };

@@ -83,9 +83,14 @@ void mcd_init(const mcd_mem_t *mem, int pal, int samplerate)
   scd_init();
 
   /* PCM and CD-DA output, resampled to the YM2612's rate (GPGX system.c) */
-  /* (25 ms: a frame is 17-20 ms; 10.5 KB less each than 50 ms, which the console did not have) */
-  if (!snd.blips[1]) snd.blips[1] = blip_new(samplerate / 40);
-  if (!snd.blips[2]) snd.blips[2] = blip_new(samplerate / 40);
+  /* a frame of samples and a little more: the console is short of memory (and
+     shorter the first time, when the firmware copies the BIOS to flash and
+     keeps 3 KB for the letters of its message) */
+  {
+    int size = samplerate / (pal ? 50 : 60) + 60;
+    if (!snd.blips[1]) snd.blips[1] = blip_new(size);
+    if (!snd.blips[2]) snd.blips[2] = blip_new(size);
+  }
   pcm_init((double)SCD_CLOCK, samplerate);
   cdd_init(samplerate);
   mcd_bram_check();
@@ -114,7 +119,7 @@ void mcd_bram_check(void)
 
 unsigned char *mcd_bram(void) { return scd.bram; }   /* 8 KB, to load or save */
 
-static char header[0x800];
+static char header[0x210];                    /* all that cdd_load() fills */
 
 /* The disc's region, from its security code (Genesis Plus GX get_region()):
  * 'E' Europe, 'J' Japan, 'U' the rest. Valid after mcd_load_cd(). */
@@ -144,6 +149,30 @@ int mcd_load_cd(const char *path)
   return r;
 }
 
+/* ---- another disc in the drive ----
+ * The tray stays open for a while, so that the BIOS and the game see it. */
+static const char *swap_path;
+static unsigned swap_frames;
+
+void mcd_swap_cd(const char *path)
+{
+  swap_path = path;
+  swap_frames = 90;
+  cdd.status = CD_OPEN;
+  cdd.pending = 0;
+  cdd.latency = 0;
+  cdd.index = cdd.lba = 0;
+  scd.regs[0x36>>1].byte.h = 0x01;             /* no music */
+  cdd_unload();
+}
+
+static void mcd_swap_frame(void)
+{
+  if (!swap_frames || --swap_frames) return;
+  mcd_load_cd(swap_path);
+  if (cdd.status == CD_OPEN) cdd.status = cdd.loaded ? CD_TOC : NO_DISC;
+}
+
 void mcd_reset(void)
 {
   scd_reset(1);
@@ -162,6 +191,15 @@ void mcd_maps_changed(void)
 #endif
 }
 
+/* A state has been loaded: a tray that was open when it was saved closes, as
+ * the disc is already the new one. */
+void mcd_state_loaded(void)
+{
+  swap_frames = 0;
+  if (cdd.status == CD_OPEN && cdd.loaded) cdd.status = CD_TOC;
+  mcd_maps_changed();
+}
+
 /* ---- frame (GPGX system_frame_scd) ---- */
 void mcd_frame_start(void)
 {
@@ -176,13 +214,14 @@ void mcd_line(unsigned int cycles)
 void mcd_frame_end(void)
 {
   scd_end_frame(scd.cycles);
+  mcd_swap_frame();
 }
 
 /* ---- audio ---- */
 void mcd_audio(int16_t *out, int samples)
 {
-  static int16_t buf[2048];
-  if (samples > 2048) samples = 2048;
+  static int16_t buf[1100];                    /* a PAL frame: 1061 */
+  if (samples > 1100) samples = 1100;
 
   pcm_update(samples);
   cdd_update_audio(samples);
@@ -336,6 +375,12 @@ char *mcd_stream_gets(char *s, int n, mcd_vfile *v)
   char *r = fgets(s, n, f);
   if (r) { v->pos = ftell(f); vf_fp_pos = v->pos; }
   return r;
+}
+
+/* closes the open track, until it is next read: room for another file */
+void mcd_stream_release(void)
+{
+  if (vf_fp) { fclose(vf_fp); vf_fp = NULL; vf_cur = NULL; }
 }
 
 int mcd_stream_close(mcd_vfile *v)

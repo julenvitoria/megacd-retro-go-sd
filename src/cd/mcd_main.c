@@ -134,7 +134,7 @@ static void m68k_poll_detect(unsigned int reg_mask)
 static void m68k_poll_sync(unsigned int reg_mask)
 {
   /* relative SUB-CPU cycle counter */
-  unsigned int cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+  unsigned int cycles = MCD_M2S(m68k.cycles);
 
   if (!s68k.stopped)
   {
@@ -149,7 +149,7 @@ static void m68k_poll_sync(unsigned int reg_mask)
   if (s68k.stopped & reg_mask)
   {
     /* sync SUB-CPU with MAIN-CPU (taking into account current instruction execution time) */
-    s68k.cycles = cycles + ((m68k_cycles()* SCYCLES_PER_LINE) / MCYCLES_PER_LINE);
+    s68k.cycles = cycles + MCD_M2S(m68k_cycles());
 
     /* restart SUB-CPU */
     s68k.stopped = 0;
@@ -172,7 +172,7 @@ static void s68k_sync(void)
     if (!s68k.cycle_end)
     {
       /* relative SUB-CPU cycle counter */
-      unsigned int cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+      unsigned int cycles = MCD_M2S(m68k.cycles);
 
       /* sync SUB-CPU with MAIN-CPU */
       s68k_run(cycles);
@@ -294,7 +294,7 @@ unsigned int mcd_main_read16(unsigned int address)
         if (index == 0x0c)
         {
           /* relative SUB-CPU cycle counter */
-          unsigned int cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+          unsigned int cycles = MCD_M2S(m68k.cycles);
 
           /* cycle-accurate counter value */
           return (scd.regs[0x0c>>1].w + ((cycles - scd.stopwatch) / TIMERS_SCYCLES_RATIO)) & 0xfff;
@@ -427,7 +427,7 @@ static void mcd_main_write8_(unsigned int address, unsigned int data)
                 if (cdc.dma_w == prg_ram_dma_w)
                 {
                   /* synchronize CDC DMA with MAIN-CPU */
-                  cdc_dma_update((m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE);
+                  cdc_dma_update(MCD_M2S(m68k.cycles));
 
                   /* halt CDC DMA to PRG-RAM (if still running) */
                   cdc.halted_dma_w = cdc.dma_w;
@@ -447,7 +447,7 @@ static void mcd_main_write8_(unsigned int address, unsigned int data)
                 if (cdc.halted_dma_w == prg_ram_dma_w)
                 {
                   /* relative SUB-CPU cycle counter */
-                  unsigned int cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+                  unsigned int cycles = MCD_M2S(m68k.cycles);
 
                   /* enable CDC DMA to PRG-RAM */
                   cdc.dma_w = prg_ram_dma_w;
@@ -535,7 +535,7 @@ static void mcd_main_write8_(unsigned int address, unsigned int data)
                 if (s68k.stopped & 0x04)
                 {
                   /* synchronize SUB-CPU with MAIN-CPU */
-                  s68k.cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+                  s68k.cycles = MCD_M2S(m68k.cycles);
 
                   /* restart SUB-CPU */
                   s68k_clear_wait();
@@ -548,7 +548,7 @@ static void mcd_main_write8_(unsigned int address, unsigned int data)
                 if (scd.regs[0x58>>1].byte.h & 0x80)
                 {
                   /* relative SUB-CPU cycle counter */
-                  unsigned int cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+                  unsigned int cycles = MCD_M2S(m68k.cycles);
 
                   /* synchronize GFX processing with MAIN-CPU (only if not already ahead) */
                   if (gfx.cycles < cycles)
@@ -561,7 +561,7 @@ static void mcd_main_write8_(unsigned int address, unsigned int data)
                 if (cdc.halted_dma_w == word_ram_2M_dma_w)
                 {
                   /* relative SUB-CPU cycle counter */
-                  unsigned int cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+                  unsigned int cycles = MCD_M2S(m68k.cycles);
 
                   /* enable CDC DMA to 2M Word-RAM */
                   cdc.dma_w = word_ram_2M_dma_w;
@@ -697,7 +697,7 @@ static void mcd_main_write16_(unsigned int address, unsigned int data)
                 if (cdc.dma_w == prg_ram_dma_w)
                 {
                   /* synchronize CDC DMA with MAIN-CPU */
-                  cdc_dma_update((m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE);
+                  cdc_dma_update(MCD_M2S(m68k.cycles));
 
                   /* halt CDC DMA to PRG-RAM (if still running) */
                   cdc.halted_dma_w = cdc.dma_w;
@@ -717,7 +717,7 @@ static void mcd_main_write16_(unsigned int address, unsigned int data)
                 if (cdc.halted_dma_w == prg_ram_dma_w)
                 {
                   /* relative SUB-CPU cycle counter */
-                  unsigned int cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+                  unsigned int cycles = MCD_M2S(m68k.cycles);
 
                   /* enable CDC DMA to PRG-RAM */
                   cdc.dma_w = prg_ram_dma_w;
@@ -815,7 +815,7 @@ static void mcd_main_write16_(unsigned int address, unsigned int data)
                 if (s68k.stopped & 0x04)
                 {
                   /* synchronize SUB-CPU with MAIN-CPU */
-                  s68k.cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+                  s68k.cycles = MCD_M2S(m68k.cycles);
 
                   /* restart SUB-CPU */
                   s68k_clear_wait();
@@ -828,7 +828,7 @@ static void mcd_main_write16_(unsigned int address, unsigned int data)
                 if (scd.regs[0x58>>1].byte.h & 0x80)
                 {
                   /* relative SUB-CPU cycle counter */
-                  unsigned int cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+                  unsigned int cycles = MCD_M2S(m68k.cycles);
 
                   /* synchronize GFX processing with MAIN-CPU (only if not already ahead) */
                   if (gfx.cycles < cycles)
@@ -841,7 +841,7 @@ static void mcd_main_write16_(unsigned int address, unsigned int data)
                 if (cdc.halted_dma_w == word_ram_2M_dma_w)
                 {
                   /* relative SUB-CPU cycle counter */
-                  unsigned int cycles = (m68k.cycles * SCYCLES_PER_LINE) / MCYCLES_PER_LINE;
+                  unsigned int cycles = MCD_M2S(m68k.cycles);
 
                   /* enable CDC DMA to 2M Word-RAM */
                   cdc.dma_w = word_ram_2M_dma_w;

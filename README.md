@@ -2,8 +2,62 @@
 
 [Español](README.es.md)
 
-Groundwork for a Sega Mega-CD core for Retro-Go SD. Nothing here plays
-Mega-CD games yet.
+A Sega Mega-CD / Sega CD core for Retro-Go SD. It plays games, but it is still
+work in progress: see what is missing below.
+
+## How to use it
+
+- **The core:** `megacd.bin` in `/cores/`.
+- **The BIOS:** in `/bios/megacd/`, with these names: `bios_CD_U.bin` (USA),
+  `bios_CD_E.bin` (Europe) and `bios_CD_J.bin` (Japan). The core takes the one
+  for the disc's region, or another one if that is missing. It checks the file at
+  start: if it is not a Mega-CD BIOS it says so and goes back to the menu; if it
+  is an unknown or modified version, it warns and goes on.
+- **The games:** in `/roms/megacd/`, as `.cue` with their `.bin` or `.iso` and
+  the music as `.wav` or `.bin`, uncompressed. No MP3, OGG or CHD. Each game may
+  have its own folder.
+- **The buttons:** B is the pad's A, A is its B and GAME is START. C is START on
+  the Zelda console and PAUSE/SET on the Mario one, where the menu opens with
+  TIME.
+
+### Saved games
+
+What a game saves in the Mega-CD's memory is kept in `/data/megacd/`, an 8 KB
+`.sram` file for each game (the same for all its discs). It is written one second
+after the game saves: give it that second before switching off.
+
+### Retro-Go's save states
+
+"Save & Continue", "Save & Quit" and "Reload" keep the game at the exact point
+and bring it back. Each state takes 1 MB and about 4 seconds to write; loading
+one takes less than a second.
+
+- A state is only good with the BIOS it was saved with.
+- If another disc was in when it was saved, the core puts that disc in.
+- Loading a state does not touch the Mega-CD's own saved games (the `.sram`).
+
+### Games on more than one disc
+
+When the game asks for another disc, open the menu with PAUSE/SET, go to Options
+and choose **Change disc**: the number on the right is the disc that goes in.
+Close the menu, wait a couple of seconds (the tray opens and closes) and press
+what the game asks for.
+
+The option is only there if the core finds the other disc. The names must be **the
+same except for the number**, which goes after `Disc`, `Disk` or `CD`:
+
+```
+/roms/megacd/Night Trap Disc 1/Night Trap Disc 1.cue
+/roms/megacd/Night Trap Disc 2/Night Trap Disc 2.cue
+```
+
+Both in the same folder works too. The number has one digit (1 to 9).
+
+## What is missing
+
+- The backup RAM cartridge.
+- The 6-button pad, the second pad and CD+G.
+- Speed in the heaviest games.
 
 ## What is here
 

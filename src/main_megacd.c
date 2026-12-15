@@ -40,6 +40,7 @@
 #include "gwenesis_bus.h"
 #include "gwenesis_io.h"
 #include "gwenesis_vdp.h"
+#include <strings.h>
 #include "mcd.h"
 #include "mcd_blip.h"
 #include "mcd_prof.h"
@@ -165,10 +166,10 @@ static bool megacd_memory(void)
 
 static void megacd_memory_report(void)
 {
-  printf("MEGACD: left: RAM_EMU %u KB, AHB %u KB, DTCM %u KB, bonus %u KB, SRD %u KB, ITCM %u KB\n",
-         (unsigned)(ram_get_free_size() >> 10), (unsigned)(ahb_get_free_size() >> 10),
-         (unsigned)(dtc_get_free_size() >> 10), (unsigned)(regions[0].left >> 10),
-         (unsigned)(regions[1].left >> 10), (unsigned)(regions[2].left >> 10));
+  printf("MEGACD: bytes left: RAM_EMU %u, AHB %u, DTCM %u, bonus %u, SRD %u, ITCM %u\n",
+         (unsigned)(ram_get_free_size()), (unsigned)(ahb_get_free_size()),
+         (unsigned)(dtc_get_free_size()), (unsigned)(regions[0].left),
+         (unsigned)(regions[1].left), (unsigned)(regions[2].left));
 }
 
 /* ------------------------------------------------------------------ */
@@ -283,6 +284,20 @@ static bool megacd_sound_draw(bool firmware_says)
            skipped >= (skip_ms16 > 16000u / gwenesis_refresh_rate + 16 ? 3 : 7);
   skipped = draw ? 0 : skipped + 1;
   return drew = draw;
+}
+
+/* The pause menu shows the frames skipped by the firmware's own pacing: tell it
+ * ours instead. It counts at most three skipped frames in a row: the rest are
+ * owed to the next ones. */
+static void megacd_count_skipped(void)
+{
+  static uint8_t owed, row;
+  if (!snd_paced()) return;
+  if (!drawFrame && owed < 16) owed++;
+  bool skipped = owed && row < 3;
+  if (skipped) owed--;
+  row = skipped ? row + 1 : 0;
+  common_emu_state.skip_frames = skipped ? 2 : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -413,14 +428,49 @@ static void megacd_set_buffer(void)
 {
   extern int screen_height;
   uint8_t *fb = lcd_get_active_buffer();
-  gwenesis_vdp_set_buffer8(&fb[320 * (240 - screen_height) / 2]);
+  /* the lines above and below the picture: black, whatever the game's colour 0 is */
+  size_t border = 320 * (240 - screen_height) / 2;
+  memset(fb, GWENESIS_LUT8_BLACK, border);
+  memset(fb + 320 * 240 - border, GWENESIS_LUT8_BLACK, border);
+  gwenesis_vdp_set_buffer8(&fb[border]);
+}
+
+/* The pause menu's battery is pure green, red or orange, which the firmware
+ * looks for in the game's palette: without them the level takes the nearest
+ * colour, often the bar's own. They go in three indices (past the menu's own,
+ * 0x40-0x46) that the picture does not use. */
+static void megacd_menu_palette(void)
+{
+  static const unsigned int menu[3] = { 0x00ff00, 0xff0000, 0xffa400 };
+  const uint8_t *fb = lcd_get_active_buffer();
+  bool used[256] = { false };
+  for (int i = 0; i < 320 * 240; i++) used[fb[i] & 0x7f] = true;
+  gwenesis_vdp_lut8_clut(clut);
+  for (int i = 0x47, n = 0; i < GWENESIS_LUT8_BLACK && n < 3; i++)
+    if (!used[i]) clut[i] = menu[n++];
+  lcd_set_clut((const uint32_t *)clut, 128);
+}
+
+/* The picture again, as the VDP is now, between two frames. Some games (Jaguar
+ * XJ220) have the display off there and turn it on at the top of the next one:
+ * what counts is how it was halfway down. */
+static uint8_t display_on;
+
+static void megacd_draw_again(void)
+{
+  extern unsigned char gwenesis_vdp_regs[0x20];
+  uint8_t reg1 = gwenesis_vdp_regs[1];
+  megacd_set_buffer();
+  gwenesis_vdp_regs[1] |= display_on;
+  for (int l = 0; l < (int)lines_per_frame; l++)
+    gwenesis_vdp_render_line(l);
+  gwenesis_vdp_regs[1] = reg1;
 }
 
 static void megacd_repaint(void)
 {
-  megacd_set_buffer();
-  for (int l = 0; l < (int)lines_per_frame; l++)
-    gwenesis_vdp_render_line(l);
+  megacd_draw_again();
+  megacd_menu_palette();
   common_ingame_overlay();
 }
 
@@ -428,15 +478,10 @@ static void *megacd_screenshot(void)
 {
   lcd_wait_for_vblank();
   lcd_clear_active_buffer();
-  megacd_set_buffer();
-  for (int l = 0; l < (int)lines_per_frame; l++)
-    gwenesis_vdp_render_line(l);
+  megacd_draw_again();
+  megacd_palette();
   return lcd_get_active_buffer();
 }
-
-/* savestates: not yet */
-static bool megacd_save(const char *path) { (void)path; return false; }
-static bool megacd_load(const char *path) { (void)path; return false; }
 
 static void megacd_sleep_wake_up(void)
 {
@@ -445,6 +490,178 @@ static void megacd_sleep_wake_up(void)
     odroid_audio_init(odroid_audio_sample_rate_get());
     audio_start_playing_full_length(audio_get_buffer_full_length());
   }
+}
+
+/* ---- games on more than one disc ----
+ * The other discs are the files with another number after "disc", "disk" or
+ * "cd" in the name, and in the folder's if it has one too:
+ * "Night Trap Disc 1/Night Trap Disc 1.cue" -> "Night Trap Disc 2/...". */
+static const gw_i18n_entry_t md_disc[] = {
+  { "en", "Change disc" }, { "es", "Cambiar disco" }, { "fr", "Changer de disque" },
+  { "pt", "Trocar disco" }, { "de", "CD wechseln" }, { "it", "Cambia disco" }, GW_I18N_END };
+static char disc_path[256], disc_str[8];
+static uint8_t disc_now, disc_next;
+
+/* where the numbers are in path: up to 4 */
+static int disc_digits(const char *path, int *at)
+{
+  int n = 0;
+  for (int i = 1; path[i] && n < 4; i++) {
+    if (path[i] < '1' || path[i] > '9' || (path[i + 1] >= '0' && path[i + 1] <= '9')) continue;
+    int j = i;
+    if (path[j - 1] == ' ' || path[j - 1] == '_' || path[j - 1] == '-') j--;
+    if ((j >= 4 && (!strncasecmp(&path[j - 4], "disc", 4) || !strncasecmp(&path[j - 4], "disk", 4))) ||
+        (j >= 2 && !strncasecmp(&path[j - 2], "cd", 2)))
+      at[n++] = i;
+  }
+  return n;
+}
+
+/* path = disc d of this game; false if there is none */
+static bool disc_find(int d, char path[256])
+{
+  int at[4], n = disc_digits(ACTIVE_FILE->path, at);
+  if (!n || strlen(ACTIVE_FILE->path) >= 256) return false;
+  for (int first = 0; first < n; first = first < n - 1 ? n - 1 : n) {   /* all the numbers, then only the last */
+    strcpy(path, ACTIVE_FILE->path);
+    for (int k = first; k < n; k++) path[at[k]] = '0' + d;
+    FILE *f = fopen(path, "rb");
+    if (f) { fclose(f); return true; }
+  }
+  return false;
+}
+
+/* disc_next = the disc that the menu offers: the one after disc_now, or back to the first */
+static void disc_look(void)
+{
+  char path[256];
+  int at[4], n = disc_digits(ACTIVE_FILE->path, at);
+  disc_next = 0;
+  if (!n) return;
+  if (!disc_now) disc_now = ACTIVE_FILE->path[at[n - 1]] - '0';
+  for (int d = disc_now < 9 ? disc_now + 1 : 1; !disc_next && d != disc_now; d = d == disc_now + 1 ? 1 : d + 1)
+    if (disc_find(d, path)) disc_next = d;
+}
+
+static bool megacd_submenu_disc(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
+{
+  (void)repeat;
+  option->value[0] = '0' + disc_next;
+  option->value[1] = 0;
+  if (event != ODROID_DIALOG_ENTER || !disc_find(disc_next, disc_path)) return false;
+  printf("MEGACD: disc %d: %s\n", disc_next, disc_path);
+  mcd_swap_cd(disc_path);
+  disc_now = disc_next;
+  disc_look();
+  return true;
+}
+
+/* ---- what the games save ----
+ * The Mega-CD's backup RAM (8 KB), a file for each game in /data/megacd/, the
+ * same for all its discs. Written a second after the game's last write, and
+ * on leaving or sleeping: to another file first, which then takes the name,
+ * so that there is always a whole one. */
+#define BRAM_SIZE 0x2000
+static bool bram_loaded;
+
+static void bram_path(char *out, size_t size, const char *ext)
+{
+  char path[256];
+  if (!disc_find(1, path)) snprintf(path, sizeof path, "%s", ACTIVE_FILE->path);
+  snprintf(out, size, "%s%s", odroid_system_get_path(ODROID_PATH_SAVE_SRAM, path), ext);
+}
+
+static bool bram_read(const char *path)
+{
+  FILE *f = fopen(path, "rb");
+  if (!f) return false;
+  bool ok = fread(mcd_bram(), 1, BRAM_SIZE, f) == BRAM_SIZE;
+  fclose(f);
+  printf("MEGACD: saves %s: %s\n", path, ok ? "read" : "cut short");
+  return ok;
+}
+
+static void megacd_bram_load(void)
+{
+  char path[300];
+  bram_path(path, sizeof path, "");
+  if (!bram_read(path)) {
+    bram_path(path, sizeof path, ".new");      /* switched off between the two steps below */
+    if (!bram_read(path)) memset(mcd_bram(), 0, BRAM_SIZE);
+  }
+  mcd_bram_check();
+  mcd_bram_written = 0;
+  bram_loaded = true;
+}
+
+static void megacd_bram_save(void)
+{
+  if (!bram_loaded || !mcd_bram_written) return;
+  char path[300], tmp[300];
+  uint32_t t = HAL_GetTick();
+  bram_path(path, sizeof path, "");
+  bram_path(tmp, sizeof tmp, ".new");
+  *strrchr(path, '/') = 0;
+  rg_storage_mkdir(path);
+  path[strlen(path)] = '/';
+  FILE *f = fopen(tmp, "wb");
+  bool ok = f && fwrite(mcd_bram(), 1, BRAM_SIZE, f) == BRAM_SIZE;
+  if (f && fclose(f)) ok = false;
+  if (ok) {
+    remove(path);
+    ok = rg_storage_rename(tmp, path);
+  }
+  printf("MEGACD: saves %s: %s, %lu ms\n", path, ok ? "written" : "NOT WRITTEN", (unsigned long)(HAL_GetTick() - t));
+  mcd_bram_written = ok ? 0 : 255;             /* again in four seconds */
+}
+
+/* ---- save states (src/cd/mcd_state.c): about 1 MB each ---- */
+static bool megacd_save(const char *path)
+{
+  if (!path) return false;
+  megacd_bram_save();
+  mcd_stream_release();
+  uint32_t t = HAL_GetTick();
+  int extra[2] = { hint_counter, skip_first_vint };
+  FILE *f = fopen(path, "wb");
+  bool ok = f && mcd_state_save(f, disc_now, extra, sizeof extra);
+  if (f && fclose(f)) ok = false;
+  printf("MEGACD: state %s: %s, %lu ms\n", path, ok ? "written" : "NOT WRITTEN", (unsigned long)(HAL_GetTick() - t));
+  return ok;
+}
+
+static bool megacd_load(const char *path)
+{
+  if (!path) return false;
+  mcd_stream_release();
+  uint32_t t = HAL_GetTick();
+  int extra[2];
+  unsigned int disc;
+  FILE *f = fopen(path, "rb");
+  bool ok = f && mcd_state_check(f, &disc);
+  if (ok && disc != disc_now) {                /* saved with another disc in */
+    fclose(f);
+    ok = disc && disc_find(disc, disc_path);
+    if (ok) {
+      mcd_load_cd(disc_path);
+      disc_now = disc;
+      disc_look();
+      mcd_stream_release();
+    }
+    f = ok ? fopen(path, "rb") : NULL;
+    ok = f != NULL;
+  }
+  bool whole = ok && mcd_state_load(f, extra, sizeof extra);
+  if (f) fclose(f);
+  if (whole) {
+    hint_counter = extra[0];
+    skip_first_vint = extra[1];
+  } else if (ok) {                             /* half of it is in: from the start */
+    reset_emulation();
+    mcd_reset();
+  }
+  printf("MEGACD: state %s: %s, %lu ms\n", path, whole ? "read" : "NOT READ", (unsigned long)(HAL_GetTick() - t));
+  return whole;
 }
 
 static bool megacd_submenu_reset(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
@@ -460,11 +677,76 @@ static bool megacd_submenu_reset(odroid_dialog_choice_t *option, odroid_dialog_e
 /* the BIOS and the disc                                              */
 /* ------------------------------------------------------------------ */
 
+/* CRC32 of the known Mega-CD BIOS (MAME's list, mdconsole.cpp: all
+ * the regions, LaserActive, Wondermega and CDX). Some of MAME's dumps have
+ * the bytes of each word swapped: both orders are looked up. */
+static const uint32_t bios_crcs[] = {
+  0x00eedb3a, 0x03134289, 0x1e4344e6, 0x290f8e33, 0x2b19972f, 0x2e49d72c,
+  0x340b4be4, 0x34d3cce1, 0x3773d5aa, 0x391a80d2, 0x3b10cf41, 0x41af44c4,
+  0x474aaa44, 0x4be18ff6, 0x50cd3d23, 0x529ac15a, 0x53f1757c, 0x550f30bb,
+  0x69ed6ccd, 0x8052c7a0, 0x8af65f58, 0x9d2da8f2, 0x9f6f6276, 0xaacb851e,
+  0xc6d10268, 0xcb76f114, 0xd21fe71d, 0xd48c44b5, 0xdfa95ee9,
+};
+
+static const gw_i18n_entry_t md_bios_unknown[] = {
+  { "en", "Unknown or modified BIOS" }, { "es", "BIOS desconocida o modificada" }, { "fr", "BIOS inconnu ou modifié" },
+  { "pt", "BIOS desconhecida ou modificada" }, { "de", "BIOS unbekannt oder verändert" }, { "it", "BIOS sconosciuto o modificato" }, GW_I18N_END };
+static const gw_i18n_entry_t md_bios_bad[] = {
+  { "en", "Not a Mega-CD BIOS:" }, { "es", "No es una BIOS de Mega-CD:" }, { "fr", "Pas un BIOS Mega-CD :" },
+  { "pt", "Não é uma BIOS de Mega-CD:" }, { "de", "Kein Mega-CD-BIOS:" }, { "it", "Non è un BIOS Mega-CD:" }, GW_I18N_END };
+static const gw_i18n_entry_t md_bios_none[] = {
+  { "en", "No Mega-CD BIOS in:" }, { "es", "No hay BIOS de Mega-CD en:" }, { "fr", "Aucun BIOS Mega-CD dans :" },
+  { "pt", "Sem BIOS de Mega-CD em:" }, { "de", "Kein Mega-CD-BIOS in:" }, { "it", "Nessun BIOS Mega-CD in:" }, GW_I18N_END };
+
+static const char *bios_path = "";
+static bool bios_unknown;
+
+static void megacd_notice_repaint(void) {}     /* (so that the dialog clears the screen) */
+
+static void megacd_notice(const char *text, const char *path)
+{
+  odroid_dialog_choice_t options[] = {
+    {0, text, "", -1, NULL},
+    {0, path, "", -1, NULL},
+    {1, "OK", "", 1, NULL},
+    ODROID_DIALOG_CHOICE_LAST};
+  memset(clut, 0, sizeof clut);
+  lcd_set_clut((const uint32_t *)clut, 128);   /* the dialog adds its own colours */
+  odroid_overlay_dialog("Mega-CD", options, 2, &megacd_notice_repaint, 0);
+  lcd_clear_buffers();
+}
+
+/* data: the BIOS as it is in flash, the bytes of each word swapped */
+static bool megacd_bios_is_sega(const uint8_t *data, uint32_t size)
+{
+  return size == 0x20000 && data[0x101] == 'S' && data[0x100] == 'E' && data[0x103] == 'G' && data[0x102] == 'A';
+}
+
+static bool megacd_bios_is_known(const uint8_t *data)
+{
+  uint32_t crc = 0, swapped = crc32_le(0, data, 0x20000);
+  for (uint32_t i = 0; i < 0x20000; i += 256) {
+    uint8_t b[256];
+    for (int k = 0; k < 256; k++) b[k] = data[(i + k) ^ 1];
+    crc = crc32_le(crc, b, sizeof b);
+  }
+  bool known = false;
+  for (unsigned i = 0; i < sizeof bios_crcs / sizeof bios_crcs[0]; i++)
+    if (bios_crcs[i] == crc || bios_crcs[i] == swapped) known = true;
+  char name[17], serial[15];                 /* "MEGA-CD BOOT ROM", "BR 000004-1.00" */
+  for (int k = 0; k < 16; k++) name[k] = data[(0x120 + k) ^ 1];
+  for (int k = 0; k < 14; k++) serial[k] = data[(0x180 + k) ^ 1];
+  name[16] = serial[14] = 0;
+  printf("MEGACD: BIOS %s, %s, crc %08lx: %s\n", name, serial, (unsigned long)crc, known ? "known" : "UNKNOWN");
+  return known;
+}
+
 static bool megacd_load_bios(int region)
 {
   static const char *const names[3] = { "bios_CD_U.bin", "bios_CD_E.bin", "bios_CD_J.bin" };
   int first = region == 'E' ? 1 : region == 'J' ? 2 : 0;
-  char path[64];
+  static char path[40];
+  bios_path = path;
   for (int k = 0; k < 3; k++) {
     snprintf(path, sizeof path, "/bios/megacd/%s", names[(first + k) % 3]);
     FILE *f = fopen(path, "rb");
@@ -473,8 +755,14 @@ static bool megacd_load_bios(int region)
     uint32_t size = 0;
     /* byte-swapped, as Gwenesis keeps the cartridge ROM */
     const unsigned char *data = odroid_overlay_cache_file_in_flash(path, &size, true);
-    if (data && size >= 0x20000) {
+    if (data) {
       printf("MEGACD: BIOS %s\n", path);
+      if (!megacd_bios_is_sega(data, size)) {
+        printf("MEGACD: not a BIOS (%lu bytes)\n", (unsigned long)size);
+        megacd_notice(gw_i18n(md_bios_bad), path);
+        return false;
+      }
+      bios_unknown = !megacd_bios_is_known(data);
       ROM_DATA = data;
       ROM_DATA_LENGTH = size;
       ROM_EXT = "bin";
@@ -482,6 +770,7 @@ static bool megacd_load_bios(int region)
     }
   }
   printf("MEGACD: no BIOS in /bios/megacd/\n");
+  megacd_notice(gw_i18n(md_bios_none), "/bios/megacd/");
   return false;
 }
 
@@ -561,6 +850,7 @@ static void megacd_frame(void)
     mcd_line(system_clock + VDP_CYCLES_PER_LINE);
     if ((line & (Z80_BATCH - 1)) == Z80_BATCH - 1) z80_run((int)(system_clock + VDP_CYCLES_PER_LINE));
     if (drawFrame) { PROF_ENTER(PROF_VDP); gwenesis_vdp_render_line(line); PROF_LEAVE(); }
+    if (line == 112) display_on = gwenesis_vdp_regs[1] & 0x40;
     system_clock += VDP_CYCLES_PER_LINE;
   }
   skip_first_vint = 0;
@@ -580,7 +870,6 @@ static void megacd_frame(void)
 
 int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 {
-  (void)load_state; (void)save_slot;
   printf("Mega-CD start\n");
 
   if (odroid_settings_cpu_oc_level_get() == 0)
@@ -588,7 +877,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 
   odroid_system_init(APPID_CORE, GWENESIS_AUDIO_FREQ_NTSC);
   odroid_system_emu_init(&megacd_load, &megacd_save, &megacd_screenshot, NULL,
-                         &megacd_sleep_wake_up, NULL, NULL);
+                         &megacd_sleep_wake_up, &megacd_bram_save, NULL);
 
   if (start_paused) {
     common_emu_state.pause_after_frames = 2;
@@ -615,7 +904,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
   int disc = mcd_load_cd(ACTIVE_FILE->path);
   printf("MEGACD: disc %s: %d, region %c\n", ACTIVE_FILE->path, disc, mcd_disc_region());
   if (!megacd_load_bios(mcd_disc_region()))
-    return 0;
+    odroid_system_switch_app(0);    /* told already: back to the menu */
 
   load_cartridge();
   mem.bios = ROM_DATA;
@@ -647,10 +936,18 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
       return 0;
     }
   }
+  megacd_bram_load();
   reset_emulation();
   mcd_reset();
   hint_counter = 0xff;
   skip_first_vint = 1;
+
+  disc_look();
+
+  /* only now: the dialog takes memory that the sound buffers need */
+  if (bios_unknown) megacd_notice(gw_i18n(md_bios_unknown), bios_path);
+
+  if (load_state) odroid_system_emu_load_state(save_slot);
 
   common_emu_enable_dwt_cycles();
   lcd_wait_for_vblank();
@@ -667,17 +964,22 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     odroid_dialog_choice_t options[] = {
       {300, gw_i18n(md_i18n_reset), NULL, 1, &megacd_submenu_reset},
       {301, "Profiler", prof_str, 1, &megacd_submenu_prof},
+      {302, gw_i18n(md_disc), disc_str, 1, &megacd_submenu_disc},
       ODROID_DIALOG_CHOICE_LAST};
+    if (!disc_next) options[2] = options[3];     /* a game on one disc */
     common_emu_input_loop(&joystick, options, &megacd_repaint);
     common_emu_input_loop_handle_turbo(&joystick);
     /* a frame is drawn or skipped (no VDP lines, no swap) to keep up with
        the sound */
+    megacd_count_skipped();
     drawFrame = megacd_sound_draw(common_emu_frame_loop());
 #ifdef MCD_NOSKIP
     drawFrame = 1;
 #endif
 
     megacd_frame();
+    if (mcd_bram_written == 1) megacd_bram_save();
+    else if (mcd_bram_written) mcd_bram_written--;
 #ifdef MCD_HUD
     megacd_log_frame(++mcd_emu_frame);
 #endif

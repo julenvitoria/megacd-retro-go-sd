@@ -15,12 +15,19 @@ typedef struct {
 void mcd_alloc_state(void);   /* GW_MCD_ALLOC: allocate the state now (it is otherwise on demand) */
 void mcd_init(const mcd_mem_t *mem, int pal, int samplerate);
 int  mcd_load_cd(const char *path);   /* .cue, .iso or .bin; 0 = no CD image */
+void mcd_swap_cd(const char *path);    /* open the tray, change the disc, close it (keeps path) */
 int  mcd_disc_region(void);            /* 'U', 'E' or 'J', after mcd_load_cd() */
 void mcd_reset(void);
 void mcd_maps_changed(void);
 void mcd_audio(int16_t *out, int samples);
+int mcd_state_save(FILE *f, unsigned int disc, int *extra, unsigned int extra_size);   /* mcd_state.c */
+int mcd_state_check(FILE *f, unsigned int *disc);
+int mcd_state_load(FILE *f, int *extra, unsigned int extra_size);
+void mcd_state_loaded(void);          /* what follows from the new state */
+void mcd_stream_release(void);        /* closes the open track until it is read again */
 void mcd_bram_check(void);            /* formats a blank backup RAM */
 unsigned char *mcd_bram(void);         /* the 8 KB backup RAM */
+extern unsigned char mcd_bram_written; /* 60 at each write to it */
 
 /* the frame loop calls these instead of m68k_run (see mcd_host.c) */
 void mcd_frame_start(void);
