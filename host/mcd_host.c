@@ -446,7 +446,9 @@ int main(int argc, char **argv) {
 #ifdef Z80_IDLE_SKIP
     { extern unsigned z80_dbg_ymreads, z80_dbg_skips; fprintf(stderr, "Z80 ymreads %u skips %u\n", z80_dbg_ymreads, z80_dbg_skips); }
 #endif
+#ifdef YM2612_SILENT_FAST
     { extern unsigned ym2612_silent_runs; fprintf(stderr, "YMSILENT %u\n", ym2612_silent_runs); }
+#endif
     fprintf(stderr, "HFETCH main=%u sub=%u\n", mcd_hfetch[0], mcd_hfetch[1]);
     return 0;
 }
