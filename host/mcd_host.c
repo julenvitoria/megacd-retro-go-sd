@@ -176,7 +176,7 @@ static void run_frame(void) {
 /* ---- output ---- */
 static void write_ppm(const char *path) {
     FILE *f = fopen(path, "wb");
-    if (!f) return;
+    if (!f) { perror(path); return; }
     fprintf(f, "P6\n320 240\n255\n");
     if (use_lut8) {
         unsigned clut[256];
@@ -224,7 +224,26 @@ static int pad_bit(const char *name) {
 }
 
 unsigned mcd_hfetch[2];
+int mcd_wlog;
+#ifdef MCD_M7
+/* semihosting passes no environment: leading NAME=VALUE arguments stand in for it */
+static char *m7_env[16];
+static char *m7_getenv(const char *name)
+{
+    size_t n = strlen(name);
+    for (int i = 0; i < 16 && m7_env[i]; i++)
+        if (!strncmp(m7_env[i], name, n) && m7_env[i][n] == '=') return m7_env[i] + n + 1;
+    return NULL;
+}
+#define getenv m7_getenv
+#define mkdir(p, m) 0
+#endif
 int main(int argc, char **argv) {
+#ifdef MCD_M7
+    {   int k = 0;
+        while (argc > 1 && strchr(argv[1], '=') && argv[1][0] != '/' && k < 15) { m7_env[k++] = argv[1]; argv[1] = argv[0]; argv++; argc--; }
+    }
+#endif
     if (argc < 3) {
         fprintf(stderr, "usage: %s ROM OUTDIR [FRAMES] [\"frame button ...\"]\n", argv[0]);
         return 1;
@@ -232,7 +251,14 @@ int main(int argc, char **argv) {
     int frames = argc > 3 ? atoi(argv[3]) : 600;
     int press_at[64], press_bit[64], npress = 0;
     if (argc > 4) {
+#ifdef MCD_M7
+        /* semihosting splits the command line on spaces: put the presses back together */
+        static char joined[1024]; joined[0] = 0;
+        for (int i = 4; i < argc; i++) { strcat(joined, argv[i]); strcat(joined, " "); }
+        char *s = joined, *tok = strtok(s, " ");
+#else
         char *s = strdup(argv[4]), *tok = strtok(s, " ");
+#endif
         while (tok && npress < 64) {
             char *b = strtok(NULL, " ");
             if (!b) break;
@@ -274,6 +300,7 @@ int main(int argc, char **argv) {
     }
     reset_emulation();
     if (mcd) mcd_reset();
+#ifndef MCD_M7
     if (getenv("MCD_DUMP_YM")) {
         /* the YM2612 tables for the console build (src/ym2612_tables.h) */
         extern void ym2612_dump_tables(FILE *f);
@@ -282,6 +309,7 @@ int main(int argc, char **argv) {
         fclose(o);
         return 0;
     }
+#endif
 
     char path[1024];
     snprintf(path, sizeof path, "%s/audio.wav", argv[2]);
@@ -291,6 +319,7 @@ int main(int argc, char **argv) {
     { extern int mcd_refresh_on; if (getenv("MCD_NOREFRESH")) mcd_refresh_on = 0; }
 #endif
     use_lut8 = getenv("MCD_LUT8") != NULL;
+    mcd_wlog = getenv("MCD_WLOG") != NULL;
     memset(screen8, GWENESIS_LUT8_BLACK, sizeof screen8);
     for (int fr = 0; fr < frames; fr++) {
         if (getenv("MCD_FRAMES")) fprintf(stderr, "FRAME %d\n", fr);
@@ -309,6 +338,17 @@ int main(int argc, char **argv) {
             mix[i] = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
         }
         if (mcd) mcd_audio(mix, len);
+        if (mcd && getenv("MCD_SH")) {   /* per-frame state hashes, to diff two builds */
+            extern unsigned char *mcd_prg_ram(void);
+            const unsigned char *w = wram_copy(), *p = mcd_prg_ram();
+            uint32_t hw = 2166136261u, hp = 2166136261u, hr = 2166136261u;
+            for (int i = 0; i < 0x40000; i++) hw = (hw ^ w[i]) * 16777619u;
+            for (int i = 0; i < 0x80000; i++) hp = (hp ^ p[i]) * 16777619u;
+            for (int i = 0; i < 0x10000; i++) hr = (hr ^ M68K_RAM[i]) * 16777619u;
+            fprintf(stderr, "SH f%d wr=%08x prg=%08x ram=%08x mpc=%06x spc=%06x md0=%08x sd0=%08x msr=%04x ssr=%04x\n", fr + 1, hw, hp, hr,
+                    m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC), m68k_get_reg(M68K_REG_D0), s68k_get_reg(M68K_REG_D0),
+                    m68k_get_reg(M68K_REG_SR), s68k_get_reg(M68K_REG_SR));
+        }
         if (mcd && getenv("MCD_PCF"))
             fprintf(stderr, "PCF main=%06x sub=%06x a0=%x d0=%x\n", m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC),
                     s68k_get_reg(M68K_REG_A0), s68k_get_reg(M68K_REG_D0));

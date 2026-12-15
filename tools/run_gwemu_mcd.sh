@@ -36,7 +36,8 @@ for f in files:
 PY
 SIZE=$(( ($(du -sm "$OUT/sd" | cut -f1) + 40) ))
 python3 tools/rgconfig.py "$OUT/sd/CONFIG" "/roms/megacd/$NAME"
-python3 tools/fat32img.py "$OUT/sdcard.img" "$OUT/sd" --size-mb $(( SIZE < 64 ? 64 : SIZE ))
+P2=64; while [ $P2 -lt $SIZE ]; do P2=$((P2 * 2)); done   # gwemu: a power of 2
+python3 tools/fat32img.py "$OUT/sdcard.img" "$OUT/sd" --size-mb $P2
 cp "$FW/qemu_bank1.bin" "$FW/qemu_bank2.bin" "$FW/extflash.bin" "$OUT/"
 if [ -n "$TL" ]; then cp "$TL" "$OUT/run.tl"; else
 printf '10.0 screenshot s10.png\n20.0 screenshot s20.png\n30.0 screenshot s30.png\n40.0 screenshot s40.png\n41.0 quit\n' > "$OUT/run.tl"; fi

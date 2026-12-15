@@ -6,3 +6,4 @@ test68k/build/
 test68k/data/
 test68k/harness_musashi
 host/lr_host
+host/*.elf

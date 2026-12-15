@@ -222,8 +222,25 @@ static unsigned int clut[256];
 static void megacd_palette(void)
 {
   gwenesis_vdp_lut8_clut(clut);
+#ifdef MCD_HUD
+  clut[0xfe] = 0xffffff;
+  clut[0xfd] = 0x800000;
+#endif
   lcd_set_clut((const uint32_t *)clut, 256);
 }
+
+#ifdef MCD_HUD
+/* gwemu has no clock: the emulated frame number, 16 bits as blocks, MSB first */
+static void megacd_hud(void)
+{
+  static unsigned frames;
+  uint8_t *fb = lcd_get_active_buffer();
+  frames++;
+  for (int b = 0; b < 16; b++)
+    for (int y = 0; y < 6; y++)
+      memset(&fb[y * 320 + b * 8], (frames >> (15 - b)) & 1 ? 0xfe : 0xfd, 7);
+}
+#endif
 
 static void megacd_set_buffer(void)
 {
@@ -464,6 +481,9 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     megacd_frame();
     megacd_sound_submit();
     megacd_palette();
+#ifdef MCD_HUD
+    megacd_hud();
+#endif
     common_ingame_overlay();
     lcd_swap();
     common_emu_state.pause_frames = 0;

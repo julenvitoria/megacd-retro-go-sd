@@ -88,6 +88,9 @@ void m68k_unused_16_w(unsigned int address, unsigned int data)
 unsigned int zbank_unused_r(unsigned int address) { return 0xff; }
 void zbank_unused_w(unsigned int address, unsigned int data) { }
 
+static void mcd_main_write8_(unsigned int address, unsigned int data);
+static void mcd_main_write16_(unsigned int address, unsigned int data);
+
 static void m68k_poll_detect(unsigned int reg_mask)
 {
   /* detect MAIN-CPU register polling */
@@ -322,8 +325,11 @@ unsigned int mcd_main_read16(unsigned int address)
       return m68k_read_bus_16(address); 
     }
 
-void mcd_main_write8(unsigned int address, unsigned int data)
+static void mcd_main_write8_(unsigned int address, unsigned int data)
 {
+#ifdef MCD_WLOG
+  { extern int mcd_wlog; if (mcd_wlog) fprintf(stderr, "W M8 %06x %04x\n", address & 0xffffff, data); }
+#endif
 #ifdef LOG_SCD
       error("[%d][%d]write byte CD register %X -> 0x%02X (%X)\n", v_counter, m68k.cycles, address, data, m68k.pc);
 #endif
@@ -615,8 +621,11 @@ void mcd_main_write8(unsigned int address, unsigned int data)
       return;
     }
 
-void mcd_main_write16(unsigned int address, unsigned int data)
+static void mcd_main_write16_(unsigned int address, unsigned int data)
 {
+#ifdef MCD_WLOG
+  { extern int mcd_wlog; if (mcd_wlog) fprintf(stderr, "W M16 %06x %04x\n", address & 0xffffff, data); }
+#endif
 #ifdef LOG_SCD
       error("[%d][%d]write word CD register %X -> 0x%04X (%X)\n", v_counter, m68k.cycles, address, data, m68k.pc);
 #endif
@@ -895,3 +904,22 @@ void mcd_main_write16(unsigned int address, unsigned int data)
       m68k_unused_16_w (address, data);
       return;
     }
+
+/* The Thumb-2 68000 core keeps its own copy of which pages are plain memory:
+ * the writes that can change the memory maps (SUB-CPU control, memory mode)
+ * bring it up to date. */
+void mcd_main_write8(unsigned int address, unsigned int data)
+{
+  mcd_main_write8_(address, data);
+#ifdef CPU68K
+  if ((address & 0x3c) == 0x00) mcd_maps_changed();
+#endif
+}
+
+void mcd_main_write16(unsigned int address, unsigned int data)
+{
+  mcd_main_write16_(address, data);
+#ifdef CPU68K
+  if ((address & 0x3c) == 0x00) mcd_maps_changed();
+#endif
+}

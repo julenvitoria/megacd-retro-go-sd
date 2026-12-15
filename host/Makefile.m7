@@ -1,0 +1,35 @@
+# mcd_m7: mcd_host with the Thumb-2 68000 core (src/cpu68k), bare-metal on
+# QEMU mps2-an500 (Cortex-M7) through semihosting -- the same program as
+# mcd_host, so its frames and sound compare with the PC's (Musashi).
+#   make -C .. -j && make -C host -f Makefile.m7       (needs ../build/gen)
+#   host/run_m7.sh DISC.cue OUTDIR FRAMES ["frame button ..."]
+G   = ../src/gwenesis/src
+M68 = ../src/m68k
+TC ?= /home/claude/toolchain/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-
+GEN = ../build/gen
+CPU = -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16
+DEFS = -DGWENESIS_MCD -DGWENESIS_LUT8 -DBLIP_MONO -DYM2612_CONST_TABLES -DLINUX_EMU -DTARGET_GNW -DLSB_FIRST \
+       -DTABLES_FULL -DCPU68K -DCPU68K_MULTI -DCPU68K_CONST_JT -DBUS_DISABLE_LOGGING=1 -DMCD_M7 -DMCD_FATFS -DMCD_WLOG
+INC  = -Icompat -I../src -I../src/cd -I$(M68) -I../src/cpu68k -I$(GEN) -I$(G)/cpus/Z80 -I$(G)/sound -I$(G)/bus \
+       -I$(G)/vdp -I$(G)/io -I$(G)/savestate
+CFLAGS = $(CPU) -O2 -g -w -Werror=implicit-function-declaration -Werror=int-conversion --specs=rdimon.specs \
+       -T ../test68k/an500.ld
+SRC = mcd_host.c $(M68)/m68kcpu.c $(G)/cpus/Z80/Z80.c $(G)/sound/z80inst.c $(G)/sound/ym2612.c \
+      $(G)/sound/gwenesis_sn76489.c $(G)/bus/gwenesis_bus.c $(G)/bus/gwenesis_sram.c \
+      $(G)/bus/gwenesis_eeprom.c $(G)/io/gwenesis_io.c $(G)/vdp/gwenesis_vdp_mem.c \
+      $(G)/vdp/gwenesis_vdp_gfx.c $(G)/savestate/gwenesis_savestate.c \
+      $(wildcard ../src/cd/*.c) ../src/cpu68k/cpu68k.c $(GEN)/cpu68k_gen.S $(GEN)/cpu68k_table.c \
+      ../test68k/start.S m7_fault.c
+
+mcd_m7.elf: $(SRC) $(wildcard $(G)/*/*.h ../src/cd/*.h ../src/m68k/*.h) $(GEN)/cpu68k_offsets.h Makefile.m7
+	$(TC)gcc $(CFLAGS) $(DEFS) $(INC) $(SRC) -lm -o $@
+
+# the same with Musashi for both CPUs (tells the Thumb-2 core's faults from the rest)
+DEFS_MUS = $(filter-out -DCPU68K -DCPU68K_CONST_JT,$(DEFS))
+SRC_MUS = $(filter-out ../src/cpu68k/cpu68k.c $(GEN)/cpu68k_gen.S $(GEN)/cpu68k_table.c,$(SRC))
+mcd_m7_musashi.elf: $(SRC_MUS) Makefile.m7
+	$(TC)gcc $(CFLAGS) $(DEFS_MUS) $(INC) $(SRC_MUS) -lm -o $@
+
+# the Thumb-2 core with a cycle check after every instruction
+mcd_m7_check.elf: $(SRC) Makefile.m7
+	$(TC)gcc $(CFLAGS) $(DEFS) -DCPU68K_CHECK_ALL=1 $(INC) $(SRC) -lm -o $@

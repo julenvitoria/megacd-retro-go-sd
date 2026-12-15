@@ -134,4 +134,6 @@ void error(char *fmt, ...);
 
 #include "scd.h"
 
+void mcd_maps_changed(void);   /* mcd.c: the Thumb-2 core's page maps */
+
 #endif /* _SHARED_H_ */

@@ -797,10 +797,15 @@ INLINE void word_ram_switch(uint8 mode)
   }
 }
 
+static void scd_write_byte(unsigned int address, unsigned int data);
 static void scd_write_word(unsigned int address, unsigned int data);
+static void scd_write_word_(unsigned int address, unsigned int data);
 
-static void scd_write_byte(unsigned int address, unsigned int data)
+static void scd_write_byte_(unsigned int address, unsigned int data)
 {
+#ifdef MCD_WLOG
+  { extern int mcd_wlog; if (mcd_wlog) fprintf(stderr, "W S8 %06x %04x\n", address & 0xffffff, data); }
+#endif
   /* PCM area (8K) mirrored into $xF0000-$xF7FFF */
   if (!(address & 0x8000))
   {
@@ -1164,8 +1169,11 @@ static void scd_write_byte(unsigned int address, unsigned int data)
   }
 }
 
-static void scd_write_word(unsigned int address, unsigned int data)
+static void scd_write_word_(unsigned int address, unsigned int data)
 {
+#ifdef MCD_WLOG
+  { extern int mcd_wlog; if (mcd_wlog) fprintf(stderr, "W S16 %06x %04x\n", address & 0xffffff, data); }
+#endif
   /* PCM area (8K) mirrored into $xF0000-$xF7FFF */
   if (!(address & 0x8000))
   {
@@ -2365,4 +2373,21 @@ int scd_68k_irq_ack(int level)
   s68k_update_irq((scd.pending & scd.regs[0x32>>1].byte.l) >> 1);
 
   return M68K_INT_ACK_AUTOVECTOR;
+}
+
+/* the Thumb-2 68000 core's page maps follow the memory mode (mcd_main.c) */
+static void scd_write_byte(unsigned int address, unsigned int data)
+{
+  scd_write_byte_(address, data);
+#ifdef CPU68K
+  if ((address & 0x1fe) == 0x02) mcd_maps_changed();
+#endif
+}
+
+static void scd_write_word(unsigned int address, unsigned int data)
+{
+  scd_write_word_(address, data);
+#ifdef CPU68K
+  if ((address & 0x1fe) == 0x02) mcd_maps_changed();
+#endif
 }

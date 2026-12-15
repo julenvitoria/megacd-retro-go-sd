@@ -97,6 +97,11 @@ CORE_C_DEFS := \
 -DMCD_BUILD_ID=$(BUILD_ID) \
 $(CPU68K_DEFS)
 
+# make HUD=1: frame counter (16 bits) in the top-left corner, for gwemu runs
+ifeq ($(HUD),1)
+CORE_C_DEFS += -DMCD_HUD
+endif
+
 CORE_LDSCRIPT := ld/megacd_core.ld
 # ym2612.c builds its tables with sin()/log(); xip_pack.py reads the relocations
 CORE_LDLIBS := -lm -Wl,--emit-relocs
