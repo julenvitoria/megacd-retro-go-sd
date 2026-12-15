@@ -1585,6 +1585,26 @@ static void scd_write_word_(unsigned int address, unsigned int data)
   }
 }
 
+uint16 mcd_hint_vector[2] = { 0xFFFF, 0xFFFF };
+
+/* first 64 KB of the BIOS: data reads see the H-INT vector (scd.h); code is
+   still fetched from the image */
+static unsigned int bios_read_byte(unsigned int address)
+{
+  unsigned int a = address & 0xffff;
+  if ((a & ~3) == 0x70)
+    return (a & 1) ? (HINT_VEC(a) & 0xff) : (HINT_VEC(a) >> 8);
+  return READ_BYTE(scd.bootrom, a);
+}
+
+static unsigned int bios_read_word(unsigned int address)
+{
+  unsigned int a = address & 0xfffe;
+  if ((a & ~3) == 0x70)
+    return HINT_VEC(a);
+  return *(uint16 *)(scd.bootrom + a);
+}
+
 void scd_init(void)
 {
   int i;
@@ -1610,8 +1630,8 @@ void scd_init(void)
       {
         /* $000000-$01FFFF (resp. $400000-$41FFFF): internal ROM (128KB), mirrored every 256KB up to $1FFFFF (resp. $5FFFFF) */
         m68k.memory_map[i].base    = scd.bootrom + ((i & 0x01) << 16);
-        m68k.memory_map[i].read8   = NULL;
-        m68k.memory_map[i].read16  = NULL;
+        m68k.memory_map[i].read8   = (i == base) ? bios_read_byte : NULL;
+        m68k.memory_map[i].read16  = (i == base) ? bios_read_word : NULL;
         m68k.memory_map[i].write8  = m68k_unused_8_w;
         m68k.memory_map[i].write16 = m68k_unused_16_w;
         zbank_memory_map[i].read   = NULL;
@@ -1806,8 +1826,8 @@ void scd_reset(int hard)
     scd.dmna = 0;
 
     /* H-INT default vector */
-    *(uint16 *)(m68k.memory_map[scd.cartridge.boot].base + 0x70) = 0xFFFF;
-    *(uint16 *)(m68k.memory_map[scd.cartridge.boot].base + 0x72) = 0xFFFF;
+    HINT_VEC(0x70) = 0xFFFF;
+    HINT_VEC(0x72) = 0xFFFF;
 
     /* Power ON initial values (MAIN-CPU side) */
     scd.regs[0x00>>1].w = 0x0002;
@@ -2060,7 +2080,7 @@ int scd_context_save(uint8 *state)
   save_param(&s68k.poll, sizeof(s68k.poll));
 
   /* H-INT default vector */
-  tmp16 = *(uint16 *)(m68k.memory_map[scd.cartridge.boot].base + 0x72);
+  tmp16 = HINT_VEC(0x72);
   save_param(&tmp16, 2);
 
   /* SUB-CPU registers */
@@ -2319,7 +2339,7 @@ int scd_context_load(uint8 *state, char *version)
 
   /* H-INT default vector */
   load_param(&tmp16, 2);
-  *(uint16 *)(m68k.memory_map[scd.cartridge.boot].base + 0x72) = tmp16;
+  HINT_VEC(0x72) = tmp16;
 
   /* SUB-CPU registers */
   load_param(&tmp32, 4); s68k_set_reg(M68K_REG_D0, tmp32);

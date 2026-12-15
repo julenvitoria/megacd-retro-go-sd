@@ -103,6 +103,12 @@ extern cd_hw_t *scd_hw;
  * is word k of bank b: Genesis Plus GX word_ram_switch()) */
 #define WRAM_1M(b,o)  ((((o) & 0x1fffe) << 1) | ((b) << 1) | ((o) & 1))
 
+/* GW_MCD: the H-INT vector ($70-$73) that the gate array substitutes for the BIOS's.
+ * Genesis Plus GX writes it into the BIOS image; here the BIOS may sit in flash,
+ * so the two words live apart and the BIOS bank reads them through a handler. */
+extern uint16 mcd_hint_vector[2];
+#define HINT_VEC(off) (mcd_hint_vector[((off) >> 1) & 1])
+
 /* Function prototypes */
 extern void scd_init(void);
 extern void scd_reset(int hard);

@@ -287,7 +287,7 @@ unsigned int mcd_main_read16(unsigned int address)
         /* H-INT vector (word access only ?) */
         if (index == 0x06)
         {
-          return *(uint16 *)(m68k.memory_map[scd.cartridge.boot].base + 0x72);
+          return HINT_VEC(0x72);
         }
 
         /* Stopwatch counter (word read access only ?) */
@@ -864,7 +864,7 @@ static void mcd_main_write16_(unsigned int address, unsigned int data)
 
           case 0x06:  /* H-INT vector (word access only ?) */
           {
-            *(uint16 *)(m68k.memory_map[scd.cartridge.boot].base + 0x72) = data;
+            HINT_VEC(0x72) = data;
             return;
           }
 
