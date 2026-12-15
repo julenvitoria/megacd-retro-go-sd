@@ -307,9 +307,10 @@ static void megacd_count_skipped(void)
 static unsigned int clut[256];
 
 /* ------------------------------------------------------------------ */
-/* profiler (pause menu: Profiler)                                     */
+/* profiler (make PROF=1 only; pause menu: Profiler)                   */
 /* ------------------------------------------------------------------ */
 
+#ifdef MCD_PROF
 unsigned mcd_prof_cat, mcd_prof_t0, mcd_prof_acc[PROF_N];
 uint32_t get_SystemCoreClock(void);   /* firmware ABI */
 static bool prof_show;
@@ -349,6 +350,7 @@ static bool megacd_submenu_prof(odroid_dialog_choice_t *option, odroid_dialog_ev
   strcpy(option->value, prof_show ? "\x06" : "\x05");
   return event == ODROID_DIALOG_ENTER;
 }
+#endif
 
 /* normal and highlight colours (gwenesis_vdp_gfx.c): the firmware darkens
    them into the shadows. With 128 colours an upload is cheap (the darkening
@@ -963,10 +965,15 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     }
     odroid_dialog_choice_t options[] = {
       {300, gw_i18n(md_i18n_reset), NULL, 1, &megacd_submenu_reset},
+#ifdef MCD_PROF
       {301, "Profiler", prof_str, 1, &megacd_submenu_prof},
+#endif
       {302, gw_i18n(md_disc), disc_str, 1, &megacd_submenu_disc},
       ODROID_DIALOG_CHOICE_LAST};
-    if (!disc_next) options[2] = options[3];     /* a game on one disc */
+    if (!disc_next) {                            /* a game on one disc */
+      const int n = sizeof options / sizeof options[0];
+      options[n - 2] = options[n - 1];
+    }
     common_emu_input_loop(&joystick, options, &megacd_repaint);
     common_emu_input_loop_handle_turbo(&joystick);
     /* a frame is drawn or skipped (no VDP lines, no swap) to keep up with
@@ -986,13 +993,17 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     {
       PROF_ENTER(PROF_OUT);
       megacd_sound_submit();
+#ifdef MCD_PROF
       megacd_prof_frame();
+#endif
       if (drawFrame) {
         megacd_palette();
 #ifdef MCD_HUD
         megacd_hud();
 #endif
+#ifdef MCD_PROF
         megacd_prof_draw();
+#endif
         common_ingame_overlay();
         lcd_swap();
       }

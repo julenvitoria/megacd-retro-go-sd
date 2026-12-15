@@ -98,12 +98,18 @@ CORE_C_DEFS := \
 -D'GFX_FAST_CODE=__attribute__((noinline,section(".cpu68k_itcm.gfx")))' \
 -D'MCD_FAST_CODE=__attribute__((noinline,section(".cpu68k_itcm.mcd")))' \
 -DBUS_DISABLE_LOGGING=1 \
--DMCD_BUILD_ID=$(BUILD_ID) -DMCD_PROF -DYM2612_SILENT_FAST -DZ80_IDLE_SKIP -DZ80_LOOP_SKIP \
+-DMCD_BUILD_ID=$(BUILD_ID) -DYM2612_SILENT_FAST -DZ80_IDLE_SKIP -DZ80_LOOP_SKIP \
 $(CPU68K_DEFS)
 
 # make HUD=1: frame counter (16 bits) in the top-left corner, for gwemu runs
 ifeq ($(HUD),1)
 CORE_C_DEFS += -DMCD_HUD $(HUD_DEFS)
+endif
+
+# make PROF=1: "Profiler" in the pause menu, where the time of a frame goes
+# (make clean when changing it)
+ifeq ($(PROF),1)
+CORE_C_DEFS += -DMCD_PROF
 endif
 
 CORE_LDSCRIPT := ld/megacd_core.ld

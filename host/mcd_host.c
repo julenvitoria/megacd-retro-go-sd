@@ -412,6 +412,10 @@ int main(int argc, char **argv) {
             if (o) fclose(o);
         }
 #endif
+        if (getenv("MCD_RAMALL") && fr + 1 >= atoi(getenv("MCD_RAMALL"))) {   /* the main RAM after each frame from this one on */
+            snprintf(path, sizeof path, "%s/ramall.bin", argv[2]);
+            FILE *o = fopen(path, "ab"); fwrite(M68K_RAM, 1, 0x10000, o); fclose(o);
+        }
         if (mcd && getenv("MCD_PCF"))
             fprintf(stderr, "PCF main=%06x sub=%06x a0=%x d0=%x\n", m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC),
                     s68k_get_reg(M68K_REG_A0), s68k_get_reg(M68K_REG_D0));
