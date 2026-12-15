@@ -16,6 +16,9 @@
 #include "m68kcpu.h"
 #include <stdint.h>
 #include "cpu68k.h"
+#ifdef GWENESIS_MCD
+#include "shared.h"          /* Word RAM, for run_handler_code() */
+#endif
 
 
 extern const void *const cpu68k_handlers[];     /* cpu68k_gen.S */
@@ -48,7 +51,11 @@ void cpu68k_set_page(int bank, const unsigned char *base, int rd, int wr) {
     uintptr_t (*maps)[256] = m68ki_cpu.asm_maps;
     maps[0][bank] = rd ? e : 0;
     maps[1][bank] = wr ? e : 0;
+#ifdef GWENESIS_MCD
+    maps[2][bank] = base ? e : 0;        /* 0: no memory to fetch from (run_handler_code) */
+#else
     maps[2][bank] = e;
+#endif
 }
 
 /* Generic rule: a bank without handlers is plain memory. A host whose
@@ -139,6 +146,94 @@ void cpu68k_write32(unsigned a, unsigned v) {
     cpu68k_write16(a + 2, v & 0xffff);
 }
 
+#ifdef GWENESIS_MCD
+/* ---- code in a page of handlers ----
+ * A 1M-mode Word-RAM bank has no host memory of its own layout (scd.h: the
+ * RAM is kept once, as 2M), so the assembly, whose PC is a host pointer,
+ * cannot run code there (Final Fight CD calls its loading screens from it).
+ * A few whole instructions are copied to a buffer, which stands in for the
+ * page while the assembly runs them: they end in a 0000 with the cycles
+ * spent, so it comes back after the last one, or after a branch or a jump. */
+#define HC_WORDS  16                     /* a block ends at the first instruction past these */
+#define HC_MAX    (HC_WORDS + 5)         /* (with the 0000) */
+#define HC_BLOCKS 16
+typedef struct { uint32 pc; uint16 n, w[HC_MAX]; } hc_block_t;
+static hc_block_t hc_blocks[HC_BLOCKS];
+const uint16 cpu68k_nofetch[2];          /* where the assembly's PC waits for this */
+
+/* words of an effective address' extension */
+static inline __attribute__((always_inline)) unsigned ea_words(unsigned mode, unsigned reg, int is_long) {
+    if (mode < 5) return 0;
+    if (mode < 7) return 1;
+    return reg == 1 ? 2 : reg == 4 ? (is_long ? 2 : 1) : reg < 4 ? 1 : 0;
+}
+
+/* words of a 68000 instruction */
+static inline __attribute__((always_inline)) unsigned op_words(unsigned op) {
+    unsigned mode = (op >> 3) & 7, reg = op & 7, size = (op >> 6) & 3;
+    unsigned w = 1 + ea_words(mode, reg, 0);
+    switch (op >> 12) {
+    case 0x0:
+        if (op & 0x100) return mode == 1 ? 2 : w;                    /* MOVEP, bit Dn */
+        if ((op & 0xE00) == 0x800) return w + 1;                     /* bit # */
+        if ((op & 0x3F) == 0x3C) return 2;                           /* to CCR / SR */
+        return size == 3 ? 1 : w + (size == 2 ? 2 : 1);              /* ORI ... CMPI */
+    case 0x1: case 0x2: case 0x3:
+        return 1 + ea_words(mode, reg, (op >> 12) == 2) + ea_words((op >> 6) & 7, (op >> 9) & 7, 0);
+    case 0x4:
+        if ((op & 0xFFF8) == 0x4E50 || op == 0x4E72) return 2;       /* LINK, STOP */
+        if ((op & 0xFFC0) == 0x4E40) return 1;
+        if ((op & 0xFB80) == 0x4880 && mode) return w + 1;           /* MOVEM */
+        return w;
+    case 0x5: return size == 3 && mode == 1 ? 2 : w;                 /* DBcc */
+    case 0x6: return op & 0xFF ? 1 : 2;
+    case 0x7: case 0xA: case 0xF: return 1;
+    case 0xE: return size == 3 ? w : 1;
+    case 0x8: case 0xC: return 1 + ea_words(mode, reg, size == 2);   /* (DIV, MUL: word) */
+    default:                                                         /* 9, B, D */
+        return 1 + ea_words(mode, reg, size == 2 || (op & 0x1C0) == 0x1C0);
+    }
+}
+
+/* Copies the block at pc; returns its words. src: the bank's words, every
+ * other one of the 2M layout, or NULL to go through the handlers. */
+static __attribute__((noinline,section(".xtext.hc"))) unsigned hc_copy(uint16 *d, unsigned pc, const uint16 *src) {
+    unsigned n = 0;
+    while (n < HC_WORDS) {
+        unsigned op = src ? src[2 * n] : cpu68k_read16(pc + 2 * n), k = op_words(op);
+        if (!op && n) break;                     /* (a 0000 ends the block: alone in the next) */
+        d[n++] = op;
+        while (--k) { d[n] = src ? src[2 * n] : cpu68k_read16(pc + 2 * n); n++; }
+        if (!op) break;
+    }
+    d[n] = 0;
+    return n;
+}
+
+static void run_handler_code(void) {
+    unsigned pc = REG_PC & 0xffffff, bank = pc >> 16;
+    uintptr_t (*maps)[256] = m68ki_cpu.asm_maps;
+    unsigned int (*rd)(unsigned int) = m68ki_cpu.memory_map[bank].read16;
+    hc_block_t *h = &hc_blocks[((pc >> 1) ^ (pc >> 5)) % HC_BLOCKS];
+    const uint16 *src = NULL;
+    unsigned i = 0;
+    if ((rd == bank_ram_0_read16 || rd == bank_ram_1_read16) && (pc & 0xffff) < 0x10000 - 2 * HC_MAX) {
+        src = (const uint16 *)WRAM_P(WRAM_1M(rd == bank_ram_1_read16, pc & 0x1fffe));
+        /* copied before, and still the same words? */
+        if (h->pc == pc) while (i < h->n && h->w[i] == src[2 * i]) i++;
+    }
+    if (!i || i != h->n) {
+        h->pc = pc;
+        h->n = hc_copy(h->w, pc, src);
+    }
+    uintptr_t e = (uintptr_t)h->w - pc;
+    maps[2][bank] = e;
+    m68ki_cpu.cycle_end = m68ki_cpu.cycles + 1;  /* spent by the first instruction */
+    cpu68k_exec();
+    if (maps[2][bank] == e) maps[2][bank] = 0;
+}
+#endif
+
 /* ---- run loop: the shape of m68k_run ---- */
 
 void cpu68k_run(unsigned int cycles) {
@@ -153,6 +248,10 @@ void cpu68k_run(unsigned int cycles) {
         m68ki_cpu.cycle_end = cycles;
 #ifdef GWENESIS_MCD
         unsigned int before = m68ki_cpu.cycles;
+#endif
+#ifdef GWENESIS_MCD
+        if (!((uintptr_t (*)[256])m68ki_cpu.asm_maps)[2][(REG_PC >> 16) & 0xff]) run_handler_code();
+        else
 #endif
         cpu68k_exec();
 #ifdef MCD_HUD

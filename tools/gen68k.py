@@ -321,11 +321,18 @@ class Handler:
         """68000 PC = reg (any address): r5 and the PC bias. Uses r3, r12."""
         self.e('ubfx r12, %s, #16, #8' % reg,
                'add r3, r8, #2048',                # cpu68k_maps[2]: fetch
-               'ldr r3, [r3, r12, lsl #2]',
+               'ldr r3, [r3, r12, lsl #2]')
+        # GWENESIS_MCD: 0 = a page of handlers only (a 1M Word-RAM bank): r5
+        # goes to a 0000 that h_zero knows, and cpu68k_run() goes on from there
+        far, back = self.lab(), self.lab()
+        self.e('#ifdef GWENESIS_MCD', 'cbz r3, %s' % far, '#endif',
                'bic r12, %s, #0xFF000000' % reg,
                'add r5, r3, r12',
+               back + ':',
                'sub r12, r5, %s' % reg,
                'str r12, [r4, #OFF_PCBIAS]')
+        self.cold += ['#ifdef GWENESIS_MCD', far + ':',
+                      'ldr r5, =cpu68k_nofetch', 'b ' + back, '#endif']
 
     def pc_to(self, reg, plus=0):
         """reg = 68000 address of the next word (r5)."""
@@ -479,7 +486,10 @@ def gen_bcc(g):
             h.cycles(10)
             h.dispatch(check=True)
         idle = cond in ('ne', 'eq')
-        g.assign(h, [0x6000 | (c << 8) | d for d in range(1, 255) if not (idle and d == 0xFA) and not (cond == 't' and d == 0xFE)], 'bcc')
+        g.assign(h, [0x6000 | (c << 8) | d for d in range(1, 255) if not (idle and d == 0xFA) and not (cond == 't' and d == 0xFE)
+                     and not (cond in VC_WAIT and d == 0xFC)], 'bcc')
+        if cond in VC_WAIT:
+            gen_bcc_vcounter(g, c, cond)
         if cond == 't':
             gen_bra_self(g)
         if idle:
@@ -500,6 +510,39 @@ def gen_bcc(g):
             h.cycles(10)
             h.dispatch(check=True)
         g.assign(h, [0x6000 | (c << 8)], 'bcc')
+
+
+VC_WAIT = ('hi', 'ls', 'cc', 'cs', 'ne')
+
+
+def gen_bcc_vcounter(g, c, cond):
+    """B<cc>.S *-2 after CMP.B (An),Dn with An = $C00008: the main CPU waiting
+    for a line of the picture (Jaguar XJ220, to change the colour of the
+    road's stripes: a fifth of the console's time). The V counter only changes
+    with the line, and a run ends with the line or before: all the turns left
+    in the run at once but the last, with the same cycles."""
+    h = g.new('b%s_s_vc' % cond)
+    taken = h.lab()
+    no = h.lab()
+    branch_if(h, cond, taken)
+    h.cycles(8)
+    h.dispatch()
+    h.e(taken + ':', 'sub r5, r5, #4')      # back to the CMP
+    h.cycles(10)
+    h.e('#if defined(CPU68K_IDLE_SKIP) && defined(GWENESIS_MCD)',
+        'mrs r12, apsr',
+        'cmp r6, #0', 'ble ' + no,
+        'ldrh r1, [r5]', 'and r2, r1, #7', 'movw r3, #0xF1F8', 'and r1, r1, r3',
+        'movw r3, #0xB010', 'cmp r1, r3', 'bne ' + no,
+        'add r2, r4, r2, lsl #2', 'ldr r2, [r2, #32]', 'lsl r2, r2, #8',
+        'ldr r3, =0xC0000800', 'cmp r2, r3', 'bne ' + no,
+        'ldr r1, =m68k + OFF_DAR_ABS', 'cmp r4, r1', 'bne ' + no,
+        'mov r1, #%d' % (18 * MUL),           # CMP + the branch
+        'udiv r2, r6, r1', 'mls r6, r2, r1, r6',
+        no + ':', 'msr APSR_nzcvq, r12',
+        '#endif')
+    h.dispatch(check=True)
+    g.assign(h, [0x6000 | (c << 8) | 0xFC], 'bcc')
 
 
 def gen_bra_self(g):
@@ -1361,6 +1404,11 @@ PRELUDE = r'''
     ldr r2, [r2, r1, lsl #2]
     bic r3, r0, #0xFF000000
     add r5, r2, r3
+#ifdef GWENESIS_MCD
+    cbnz r2, 1f
+    ldr r5, =cpu68k_nofetch
+1:
+#endif
     sub r1, r5, r0
     str r1, [r4, #OFF_PCBIAS]
     ldr r0, [r4, #OFF_NF]
@@ -1417,6 +1465,11 @@ cpu68k_exec:
 h_zero:
     lsr r3, r6, #31
     cbnz r3, h_exit
+#ifdef GWENESIS_MCD
+    ldr r3, =cpu68k_nofetch + 2
+    sub r3, r5, r3
+    cbz r3, h_exit              @ code in a page of handlers: cpu68k_run()
+#endif
     ldr r3, =cpu68k_op0
     ldr pc, [r3]
 

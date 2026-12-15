@@ -1,4 +1,11 @@
-#include "mcd_prof.h"
+/* A core's profiler (optional): -DCPU68K_PROF_H='"its_header.h"' defining
+ * PROF_ENTER(PROF_MAIN / PROF_SUB) and PROF_LEAVE() around each CPU's run. */
+#ifdef CPU68K_PROF_H
+#include CPU68K_PROF_H
+#else
+#define PROF_ENTER(x)
+#define PROF_LEAVE()
+#endif
 /* ======================================================================== */
 /*                            MAIN 68K CORE                                 */
 /* ======================================================================== */
