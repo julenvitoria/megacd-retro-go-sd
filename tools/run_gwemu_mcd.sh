@@ -36,6 +36,8 @@ for f in files:
 PY
 SIZE=$(( ($(du -sm "$OUT/sd" | cut -f1) + 40) ))
 python3 tools/rgconfig.py "$OUT/sd/CONFIG" "/roms/megacd/$NAME"
+# MCD_LOG=1: a 64 KB /mcdlog.bin the HUD build writes state hashes into
+[ "${MCD_LOG:-0}" = 1 ] && python3 -c "import sys; open(sys.argv[1],'wb').write(b'MCDLOG00' + bytes(65528))" "$OUT/sd/mcdlog.bin"
 P2=64; while [ $P2 -lt $SIZE ]; do P2=$((P2 * 2)); done   # gwemu: a power of 2
 python3 tools/fat32img.py "$OUT/sdcard.img" "$OUT/sd" --size-mb $P2
 cp "$FW/qemu_bank1.bin" "$FW/qemu_bank2.bin" "$FW/extflash.bin" "$OUT/"

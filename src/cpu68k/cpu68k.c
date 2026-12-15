@@ -146,16 +146,36 @@ void cpu68k_run(unsigned int cycles) {
     m68ki_set_address_error_trap()
     while (m68ki_cpu.cycles < cycles) {
         m68ki_cpu.cycle_end = cycles;
-        cpu68k_exec();
 #ifdef GWENESIS_MCD
-        {   /* main 68000 bus refresh delay (Genesis Plus GX: 2 CPU cycles every 128),
-               charged per run instead of per instruction */
+        unsigned int before = m68ki_cpu.cycles;
+#endif
+        cpu68k_exec();
+#ifdef MCD_HUD
+        {   /* debug: the first absurd cycle count after a run */
+            extern unsigned mcd_dbg_bad[4], mcd_emu_frame;
+            extern unsigned int scan_line;
+            if (!mcd_dbg_bad[0] && (m68ki_cpu.cycles - before) > 0x100000u) {
+                mcd_dbg_bad[0] = mcd_emu_frame + 1; mcd_dbg_bad[1] = REG_PC | ((m68k_cur != &m68k) << 31);
+                mcd_dbg_bad[2] = before; mcd_dbg_bad[3] = m68ki_cpu.cycles;
+            }
+        }
+#endif
+#ifdef GWENESIS_MCD
+        {   /* main 68000 bus refresh delay (Genesis Plus GX: 2 CPU cycles every
+               128), charged per run. refresh_cycles is the count since the last
+               refresh here, not a time: a time went stale while the CPU was
+               stopped, wrapped below zero at the end of a frame, and then one
+               run added millions of cycles (Sonic CD stopped in its level). */
             extern int mcd_refresh_on;
-            if (m68k_cur == &m68k && mcd_refresh_on)
-                while (m68ki_cpu.cycles >= m68ki_cpu.refresh_cycles) {
-                    m68ki_cpu.refresh_cycles += 128 * 7;
-                    m68ki_cpu.cycles += 2 * 7;
+            if (m68k_cur == &m68k && mcd_refresh_on && (int)(m68ki_cpu.cycles - before) > 0) {
+                unsigned int acc = (m68ki_cpu.refresh_cycles < 128 * 7 ? m68ki_cpu.refresh_cycles : 0)
+                                   + (m68ki_cpu.cycles - before);
+                if (acc >= 128 * 7) {
+                    m68ki_cpu.cycles += (acc / (128 * 7)) * (2 * 7);
+                    acc %= 128 * 7;
                 }
+                m68ki_cpu.refresh_cycles = acc;
+            }
         }
 #endif
         if (CPU_STOPPED) {

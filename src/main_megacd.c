@@ -63,6 +63,7 @@ unsigned int gwenesis_refresh_rate;
 static int hint_counter = 0xff;
 static int skip_first_vint = 1;
 
+#define Z80_BATCH 8   /* lines (megacd_frame) */
 #define VINT_H32_CYCLES 770u
 #define VINT_H40_CYCLES 788u
 
@@ -184,6 +185,13 @@ void gwenesis_io_get_buttons(void)
     if (host_joystick.values[ODROID_INPUT_SELECT]) return;
   }
   int c = isZelda ? ODROID_INPUT_X : ODROID_INPUT_VOLUME;
+#ifdef MCD_HUD
+  {   /* scripted START, as host/mcd_host MCD_REPEAT=start:1620:180:4500 (press = 6 frames) */
+    extern unsigned mcd_emu_frame;
+    unsigned fr = mcd_emu_frame;
+    if (fr >= 1620 && fr <= 4506 && (fr - 1620) % 180 < 6) host_joystick.values[ODROID_INPUT_START] = 1;
+  }
+#endif
   button_state[0] = ~(host_joystick.values[ODROID_INPUT_UP] << PAD_UP |
                       host_joystick.values[ODROID_INPUT_DOWN] << PAD_DOWN |
                       host_joystick.values[ODROID_INPUT_LEFT] << PAD_LEFT |
@@ -279,6 +287,40 @@ static void megacd_palette(void)
 }
 
 #ifdef MCD_HUD
+/* gwemu runs: state hashes every 50 frames into /mcdlog.bin (a file the SD
+   image already has, written in place), to compare with host/mcd_m7 MCD_SH */
+static uint32_t fnv(uint32_t h, const uint8_t *p, size_t n)
+{
+  for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
+  return h;
+}
+unsigned mcd_emu_frame;   /* emulated frames, from 1 after the first */
+unsigned mcd_dbg_bad[4], mcd_dbg_cyc[4];
+static char log_lines[8][48];
+#ifndef MCD_LOG_FROM
+#define MCD_LOG_FROM 100
+#define MCD_LOG_STEP 100
+#define MCD_LOG_TO   100000
+#endif
+static void megacd_log_frame(unsigned frame)
+{
+  if (frame < MCD_LOG_FROM || frame > MCD_LOG_TO || (frame - MCD_LOG_FROM) % MCD_LOG_STEP) return;
+  extern unsigned char *M68K_RAM;
+  uint32_t w = fnv(fnv(2166136261u, mem.wram[0], 0x20000), mem.wram[1], 0x20000);
+  uint32_t p = fnv(2166136261u, mem.prg_ram, 0x80000);
+  uint32_t r = fnv(2166136261u, M68K_RAM, 0x10000);
+  memmove(log_lines[0], log_lines[1], sizeof log_lines[0] * 7);
+#ifdef MCD_LOG_REGS
+  (void)w; (void)p;
+  snprintf(log_lines[7], sizeof log_lines[7], "%u %x %x %x %x %x", frame % 100,
+           m68k_get_reg(M68K_REG_PC) & 0xffff, (unsigned)m68k.cycles, (unsigned)m68k.cycle_end,
+           (unsigned)m68k.refresh_cycles, (unsigned)m68k.stopped);
+#else
+  snprintf(log_lines[7], sizeof log_lines[7], "%u %08lx %08lx %08lx %06x %06x", frame,
+           (unsigned long)w, (unsigned long)p, (unsigned long)r, m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC));
+#endif
+}
+
 /* gwemu has no clock: the emulated frame number, 16 bits as blocks, MSB first */
 static void megacd_hud(void)
 {
@@ -288,6 +330,20 @@ static void megacd_hud(void)
   for (int b = 0; b < 16; b++)
     for (int y = 0; y < 6; y++)
       memset(&fb[y * 320 + b * 8], (frames >> (15 - b)) & 1 ? 0x7e : 0x7d, 7);
+  char t[64];
+  snprintf(t, sizeof t, "f%u m%06x %d s%06x %d", frames, m68k_get_reg(M68K_REG_PC), m68k.stopped,
+           s68k_get_reg(M68K_REG_PC), s68k.stopped);
+  odroid_overlay_draw_text(0, 240 - 8, 320, t, C_GW_YELLOW, C_GW_RED);
+  for (int i = 0; i < 8; i++)
+    if (log_lines[i][0]) odroid_overlay_draw_text(0, 16 + i * 10, 320, log_lines[i], C_GW_YELLOW, C_GW_RED);
+  if (mcd_dbg_cyc[0]) {
+    snprintf(t, sizeof t, "CYC f%u id%x %x pc%x", mcd_dbg_cyc[0], mcd_dbg_cyc[1], mcd_dbg_cyc[2], mcd_dbg_cyc[3]);
+    odroid_overlay_draw_text(0, 240 - 32, 320, t, C_GW_YELLOW, C_GW_RED);
+  }
+  if (mcd_dbg_bad[0]) {
+    snprintf(t, sizeof t, "BAD f%u pc%x %x>%x", mcd_dbg_bad[0], mcd_dbg_bad[1], mcd_dbg_bad[2], mcd_dbg_bad[3]);
+    odroid_overlay_draw_text(0, 240 - 20, 320, t, C_GW_YELLOW, C_GW_RED);
+  }
 }
 #endif
 
@@ -412,10 +468,13 @@ static void megacd_frame(void)
   system_clock += VDP_CYCLES_PER_LINE;
   z80_irq_line(0);
 
+  /* The Z80 runs in batches of 8 lines (Z80_BATCH): its code stays in the
+     cache, and whatever the 68000 does to it (bus request, reset, its RAM)
+     brings it up to date first (z80_sync), as do its YM2612 writes. */
   for (int line = (int)screen_height + 1; line < (int)lines_per_frame - 1; line++) {
     scan_line = (unsigned)line;
     mcd_line(system_clock + VDP_CYCLES_PER_LINE);
-    z80_run((int)(system_clock + VDP_CYCLES_PER_LINE));
+    if ((line & (Z80_BATCH - 1)) == Z80_BATCH - 1) z80_run((int)(system_clock + VDP_CYCLES_PER_LINE));
     system_clock += VDP_CYCLES_PER_LINE;
   }
 
@@ -437,16 +496,22 @@ static void megacd_frame(void)
       hint_counter--;
     }
     mcd_line(system_clock + VDP_CYCLES_PER_LINE);
-    z80_run((int)(system_clock + VDP_CYCLES_PER_LINE));
+    if ((line & (Z80_BATCH - 1)) == Z80_BATCH - 1) z80_run((int)(system_clock + VDP_CYCLES_PER_LINE));
     if (drawFrame) { PROF_ENTER(PROF_VDP); gwenesis_vdp_render_line(line); PROF_LEAVE(); }
     system_clock += VDP_CYCLES_PER_LINE;
   }
   skip_first_vint = 0;
+  z80_run((int)system_clock);
+#ifdef MCD_HUD
+  if (!mcd_dbg_cyc[0] && m68k.cycles > 0x00400000u) { mcd_dbg_cyc[0] = mcd_emu_frame + 1; mcd_dbg_cyc[1] = 0x10; mcd_dbg_cyc[2] = m68k.cycles; }
+#endif
 
   gwenesis_SN76489_run(system_clock);
   ym2612_run(system_clock);
   m68k.cycles -= system_clock;
+#ifndef CPU68K   /* (cpu68k: a count, not a time) */
   m68k.refresh_cycles -= system_clock;
+#endif
   mcd_frame_end();
 }
 
@@ -534,24 +599,32 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
       ODROID_DIALOG_CHOICE_LAST};
     common_emu_input_loop(&joystick, options, &megacd_repaint);
     common_emu_input_loop_handle_turbo(&joystick);
-    common_emu_frame_loop();
+    /* the firmware's pacing: a frame is drawn or skipped (no VDP lines, no
+       swap) to keep up with the sound */
+    drawFrame = common_emu_frame_loop();
+#ifdef MCD_NOSKIP
+    drawFrame = 1;
+#endif
 
     megacd_frame();
+#ifdef MCD_HUD
+    megacd_log_frame(++mcd_emu_frame);
+#endif
     {
       PROF_ENTER(PROF_OUT);
       megacd_sound_submit();
-      megacd_palette();
-#ifdef MCD_HUD
-      megacd_hud();
-#endif
       megacd_prof_frame();
-      megacd_prof_draw();
-      common_ingame_overlay();
-      lcd_swap();
+      if (drawFrame) {
+        megacd_palette();
+#ifdef MCD_HUD
+        megacd_hud();
+#endif
+        megacd_prof_draw();
+        common_ingame_overlay();
+        lcd_swap();
+      }
       PROF_LEAVE();
     }
-    common_emu_state.pause_frames = 0;
-    common_emu_state.skip_frames = 0;
     {
       PROF_ENTER(PROF_WAIT);
       common_emu_sound_sync(false);

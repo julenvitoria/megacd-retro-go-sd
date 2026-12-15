@@ -1926,8 +1926,20 @@ void scd_reset(int hard)
   pcm_reset();
 }
 
+#ifdef MCD_HUD
+/* debug (gwemu): the first place the MAIN-CPU cycle count leaves the frame */
+extern unsigned mcd_dbg_cyc[4], mcd_emu_frame;
+extern unsigned int scan_line;
+#define CYC_CHECK(id) do { if (!mcd_dbg_cyc[0] && m68k.cycles > 0x00400000u) { \
+  mcd_dbg_cyc[0] = mcd_emu_frame + 1; mcd_dbg_cyc[1] = (id) | (scan_line << 8); mcd_dbg_cyc[2] = m68k.cycles; \
+  mcd_dbg_cyc[3] = m68k_get_reg(M68K_REG_PC); } } while (0)
+#else
+#define CYC_CHECK(id) do {} while (0)
+#endif
+
 void scd_update(unsigned int cycles)
 {
+  CYC_CHECK(1);
   int m68k_end_cycles;
   int s68k_run_cycles;
   int s68k_end_cycles = scd.cycles + SCYCLES_PER_LINE;
@@ -1953,7 +1965,9 @@ void scd_update(unsigned int cycles)
 
     /* run both CPU in sync until required cycle counters */
     m68k_run(m68k_end_cycles);
+    CYC_CHECK(2);
     s68k_run(scd.cycles + s68k_run_cycles);
+    CYC_CHECK(3);
 
     /* increment CD hardware cycle counter */
     scd.cycles += s68k_run_cycles;
@@ -1967,6 +1981,7 @@ void scd_update(unsigned int cycles)
 
       /* update CDD sector */
       cdd_update();
+      CYC_CHECK(4);
 
       /* check if CDD communication is enabled */
       if (scd.regs[0x37>>1].byte.l & 0x04)

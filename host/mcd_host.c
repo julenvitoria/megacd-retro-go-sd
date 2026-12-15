@@ -93,7 +93,15 @@ static const unsigned char *wram_copy(void)
 #ifdef MCD_WATCH
 int mcd_watch_frame;
 #endif
+/* MCD_Z80_BATCH=8: the Z80 every 8 lines, as the console (main_megacd.c) */
+static int z80_batch = 1;
 static void run_line_to(unsigned target) {
+    if (z80_batch > 1) {
+        if (mcd) mcd_line(target); else m68k_run((int)target);
+        if ((scan_line & (z80_batch - 1)) == (unsigned)(z80_batch - 1) || scan_line == lines_per_frame - 1 ||
+            scan_line == (unsigned)screen_height) z80_run((int)target);
+        return;
+    }
 #ifdef MCD_WATCH
     static uint32_t prev; uint32_t *w = (uint32_t *)&mcd_wram[(MCD_WATCH) >> 17][(MCD_WATCH) & 0x1ffff];
     if (mcd) mcd_line(target); else m68k_run((int)target);
@@ -164,10 +172,11 @@ static void run_frame(void) {
         system_clock += VDP_CYCLES_PER_LINE;
     }
     skip_first_vint = 0;
+    z80_run((int)system_clock);
     gwenesis_SN76489_run(system_clock);
     ym2612_run(system_clock);
     m68k.cycles -= system_clock;
-#ifdef GWENESIS_MCD
+#if defined(GWENESIS_MCD) && !defined(CPU68K)   /* (cpu68k: a count, not a time) */
     m68k.refresh_cycles -= system_clock;
 #endif
     if (mcd) mcd_frame_end();
@@ -267,6 +276,11 @@ int main(int argc, char **argv) {
             tok = strtok(NULL, " ");
         }
     }
+    if (getenv("MCD_REPEAT")) {   /* button:first:step:last, for short command lines (M7) */
+        char b[16]; int a0, st, a1;
+        if (sscanf(getenv("MCD_REPEAT"), "%15[^:]:%d:%d:%d", b, &a0, &st, &a1) == 4)
+            for (int t = a0; t <= a1 && npress < 64; t += st) { press_at[npress] = t; press_bit[npress] = pad_bit(b); npress++; }
+    }
     const char *bios = getenv("MCD_BIOS");
     mcd = bios != NULL;
     const char *romfile = mcd ? bios : argv[1];
@@ -291,6 +305,11 @@ int main(int argc, char **argv) {
     power_on();
     if (mcd) {
         mcd_mem_t mem = { ROM_DATA, mcd_prg, { mcd_wram[0], mcd_wram[1] } };
+        if (getenv("MCD_WRAM_GAP")) {   /* the halves apart, as on the console */
+            static struct { unsigned char w0[0x20000], gap[64], w1[0x20000]; } apart;
+            memset(apart.gap, 0xa5, sizeof apart.gap);
+            mem.wram[0] = apart.w0; mem.wram[1] = apart.w1;
+        }
         for (int b = 0; b < 16; b++) mem.pcm_ram[b] = &mcd_pcm[b << 12];
         mcd_init(&mem, mode_pal, mode_pal ? GWENESIS_AUDIO_FREQ_PAL : GWENESIS_AUDIO_FREQ_NTSC);
         if (strcmp(argv[1], "-")) {
@@ -320,6 +339,7 @@ int main(int argc, char **argv) {
 #endif
     use_lut8 = getenv("MCD_LUT8") != NULL;
     mcd_wlog = getenv("MCD_WLOG") != NULL;
+    if (getenv("MCD_Z80_BATCH")) z80_batch = atoi(getenv("MCD_Z80_BATCH"));
     memset(screen8, GWENESIS_LUT8_BLACK, sizeof screen8);
     for (int fr = 0; fr < frames; fr++) {
         if (getenv("MCD_FRAMES")) fprintf(stderr, "FRAME %d\n", fr);
@@ -345,6 +365,12 @@ int main(int argc, char **argv) {
             for (int i = 0; i < 0x40000; i++) hw = (hw ^ w[i]) * 16777619u;
             for (int i = 0; i < 0x80000; i++) hp = (hp ^ p[i]) * 16777619u;
             for (int i = 0; i < 0x10000; i++) hr = (hr ^ M68K_RAM[i]) * 16777619u;
+            { unsigned pc = m68k_get_reg(M68K_REG_PC) & 0xfffffe; unsigned char *b = m68k.memory_map[(pc >> 16) & 0xff].base;
+              if (getenv("MCD_PCAT")) { pc = strtoul(getenv("MCD_PCAT"), 0, 16); b = m68k.memory_map[(pc >> 16) & 0xff].base; }
+              if (b && getenv("MCD_PCW")) { fprintf(stderr, "PCW f%d %06x base=%p:", fr + 1, pc, (void *)b); for (int k = -8; k < 24; k += 2) fprintf(stderr, " %04x", *(uint16_t *)(b + ((pc + k) & 0xffff))); fprintf(stderr, "\n"); } }
+            { extern unsigned z80_dbg_state(void); fprintf(stderr, "Z f%d %05x\n", fr + 1, z80_dbg_state());
+              extern unsigned char *Z80_RAM[8]; if (getenv("MCD_ZDUMP") && fr + 1 == atoi(getenv("MCD_ZDUMP"))) { FILE *o = fopen("/tmp/claude-0/z80ram.bin", "wb"); fwrite(Z80_RAM[0], 1, 0x2000, o); fclose(o); } }
+            fprintf(stderr, "RG f%d %06x %x %x %x %x\n", fr + 1, m68k_get_reg(M68K_REG_PC), (unsigned)m68k.cycles, (unsigned)m68k.cycle_end, (unsigned)m68k.refresh_cycles, (unsigned)m68k.stopped);
             fprintf(stderr, "SH f%d wr=%08x prg=%08x ram=%08x mpc=%06x spc=%06x md0=%08x sd0=%08x msr=%04x ssr=%04x\n", fr + 1, hw, hp, hr,
                     m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC), m68k_get_reg(M68K_REG_D0), s68k_get_reg(M68K_REG_D0),
                     m68k_get_reg(M68K_REG_SR), s68k_get_reg(M68K_REG_SR));
@@ -417,6 +443,7 @@ int main(int argc, char **argv) {
         }
     }
     wav_close();
+    { extern unsigned ym2612_silent_runs; fprintf(stderr, "YMSILENT %u\n", ym2612_silent_runs); }
     fprintf(stderr, "HFETCH main=%u sub=%u\n", mcd_hfetch[0], mcd_hfetch[1]);
     return 0;
 }

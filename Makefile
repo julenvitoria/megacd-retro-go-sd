@@ -94,12 +94,12 @@ CORE_C_DEFS := \
 -DBLIP_MONO \
 -DYM2612_CONST_TABLES \
 -DBUS_DISABLE_LOGGING=1 \
--DMCD_BUILD_ID=$(BUILD_ID) -DMCD_PROF \
+-DMCD_BUILD_ID=$(BUILD_ID) -DMCD_PROF -DYM2612_SILENT_FAST \
 $(CPU68K_DEFS)
 
 # make HUD=1: frame counter (16 bits) in the top-left corner, for gwemu runs
 ifeq ($(HUD),1)
-CORE_C_DEFS += -DMCD_HUD
+CORE_C_DEFS += -DMCD_HUD $(HUD_DEFS)
 endif
 
 CORE_LDSCRIPT := ld/megacd_core.ld
