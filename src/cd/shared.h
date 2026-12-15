@@ -17,6 +17,24 @@
 #include <math.h>
 
 /* ---- CD image access (GPGX macros.h): stdio on the PC, FatFs on the console ---- */
+#if defined(MCD_FATFS) && !defined(cdStream)
+/* the console: tracks opened on demand (mcd.c) */
+typedef struct { long pos, size; char name[]; } mcd_vfile;
+#define cdStream            mcd_vfile
+mcd_vfile *mcd_stream_open(const char *fname);
+size_t mcd_stream_read(void *buf, size_t size, size_t n, mcd_vfile *v);
+int mcd_stream_seek(mcd_vfile *v, long off, int whence);
+long mcd_stream_tell(mcd_vfile *v);
+char *mcd_stream_gets(char *s, int n, mcd_vfile *v);
+int mcd_stream_close(mcd_vfile *v);
+#define cdStreamOpen(fname) mcd_stream_open(fname)
+#define cdStreamClose       mcd_stream_close
+#define cdStreamRead        mcd_stream_read
+#define cdStreamSeek        mcd_stream_seek
+#define cdStreamTell        mcd_stream_tell
+#define cdStreamGets        mcd_stream_gets
+#endif
+
 #ifndef cdStream   /* (before m68k.h's macros.h, which has the stdio default) */
 #define cdStream            FILE
 /* (a .cue names its files as on the disc's FAT: on the PC, matched ignoring case) */

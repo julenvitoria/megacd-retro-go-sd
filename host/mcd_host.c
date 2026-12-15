@@ -443,6 +443,9 @@ int main(int argc, char **argv) {
         }
     }
     wav_close();
+#ifdef Z80_IDLE_SKIP
+    { extern unsigned z80_dbg_ymreads, z80_dbg_skips; fprintf(stderr, "Z80 ymreads %u skips %u\n", z80_dbg_ymreads, z80_dbg_skips); }
+#endif
     { extern unsigned ym2612_silent_runs; fprintf(stderr, "YMSILENT %u\n", ym2612_silent_runs); }
     fprintf(stderr, "HFETCH main=%u sub=%u\n", mcd_hfetch[0], mcd_hfetch[1]);
     return 0;
@@ -479,3 +482,4 @@ void error(char *fmt, ...)
 
 /* where Gwenesis' 68000 RAM and YM2612 tables go: on a PC, the heap */
 void *gwenesis_mcd_calloc(size_t n, size_t size) { return calloc(n, size); }
+void *mcd_alloc(size_t size) { return calloc(1, size); }   /* (the console: its pools) */

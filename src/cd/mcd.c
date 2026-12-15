@@ -231,9 +231,84 @@ FILE *mcd_stream_open(const char *fname)
   return f;
 }
 #else
-/* the console: FatFs ignores case */
-FILE *mcd_stream_open(const char *fname)
+/* The console: one file open at a time. A disc of separate track files
+ * (Batman Returns: 21) kept every one open, and each open file takes ~2 KB
+ * of the small AHB heap -- the 68000 RAM then no longer fitted. A track is
+ * a name and a position; its file is opened when it is read (the drive
+ * reads one track at a time). FatFs ignores case. */
+void *mcd_alloc(size_t size);
+static mcd_vfile *vf_cur;
+static FILE *vf_fp;
+static long vf_fp_pos;
+
+static FILE *vf_get(mcd_vfile *v)
 {
-  return fopen(fname, "rb");
+  if (v != vf_cur) {
+    if (vf_fp) fclose(vf_fp);
+    vf_fp = fopen(v->name, "rb");
+    vf_cur = vf_fp ? v : NULL;
+    vf_fp_pos = -1;
+    if (!vf_fp) return NULL;
+  }
+  if (vf_fp_pos != v->pos) {
+    fseek(vf_fp, v->pos, SEEK_SET);
+    vf_fp_pos = v->pos;
+  }
+  return vf_fp;
+}
+
+mcd_vfile *mcd_stream_open(const char *fname)
+{
+  if (vf_fp) { fclose(vf_fp); vf_fp = NULL; vf_cur = NULL; }
+  FILE *f = fopen(fname, "rb");
+  if (!f) return NULL;
+  fseek(f, 0, SEEK_END);
+  long size = ftell(f);
+  size_t n = strlen(fname) + 1;
+  mcd_vfile *v = mcd_alloc(sizeof *v + n);   /* (a few per disc, never freed) */
+  if (!v) { fclose(f); return NULL; }
+  v->pos = 0;
+  v->size = size;
+  memcpy(v->name, fname, n);
+  vf_fp = f; vf_cur = v; vf_fp_pos = -1;
+  return v;
+}
+
+size_t mcd_stream_read(void *buf, size_t size, size_t n, mcd_vfile *v)
+{
+  FILE *f = vf_get(v);
+  if (!f || !size) return 0;
+  size_t r = fread(buf, size, n, f);
+  v->pos += (long)(r * size);
+  vf_fp_pos = (r == n) ? v->pos : -1;   /* (a short read: the file position is unknown) */
+  return r;
+}
+
+int mcd_stream_seek(mcd_vfile *v, long off, int whence)
+{
+  if (whence == SEEK_SET) v->pos = off;
+  else if (whence == SEEK_CUR) v->pos += off;
+  else v->pos = v->size + off;
+  return 0;
+}
+
+long mcd_stream_tell(mcd_vfile *v)
+{
+  return v->pos;
+}
+
+char *mcd_stream_gets(char *s, int n, mcd_vfile *v)
+{
+  FILE *f = vf_get(v);
+  if (!f) return NULL;
+  char *r = fgets(s, n, f);
+  if (r) { v->pos = ftell(f); vf_fp_pos = v->pos; }
+  return r;
+}
+
+int mcd_stream_close(mcd_vfile *v)
+{
+  if (v && v == vf_cur) { fclose(vf_fp); vf_fp = NULL; vf_cur = NULL; }
+  return 0;
 }
 #endif

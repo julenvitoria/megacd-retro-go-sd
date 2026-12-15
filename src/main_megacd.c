@@ -540,6 +540,14 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     return 0;
   }
 
+  /* the 68000 RAM before the disc: it needs 64 KB in one piece of the AHB
+     heap, which open files would split (gwenesis_bus.c takes it from here) */
+  {
+    extern unsigned char *M68K_RAM;
+    if (!M68K_RAM) M68K_RAM = gwenesis_mcd_calloc(1, 0x10000 + 4);
+    if (!M68K_RAM) { printf("MEGACD: no room for the 68000 RAM\n"); return 0; }
+  }
+
   /* the disc first: its region picks the BIOS */
   int disc = mcd_load_cd(ACTIVE_FILE->path);
   printf("MEGACD: disc %s: %d, region %c\n", ACTIVE_FILE->path, disc, mcd_disc_region());
