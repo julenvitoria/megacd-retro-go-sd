@@ -284,6 +284,38 @@ size_t mcd_stream_read(void *buf, size_t size, size_t n, mcd_vfile *v)
   return r;
 }
 
+/* CD audio: 3.5 KB of a track every frame, at any offset. Read ahead in
+ * whole card sectors, so most frames do not touch the card. */
+#define RA_SIZE 8192
+size_t mcd_stream_read_audio(void *buf, size_t size, size_t n, mcd_vfile *v)
+{
+  static uint8 ra[RA_SIZE] __attribute__((aligned(32)));
+  static mcd_vfile *ra_v;
+  static long ra_pos, ra_len;
+  size_t want = size * n, done = 0;
+  while (done < want)
+  {
+    long off = v->pos - ra_pos;
+    if (v != ra_v || off < 0 || off >= ra_len)
+    {
+      long pos = v->pos;
+      ra_v = v;
+      ra_pos = v->pos & ~511L;
+      v->pos = ra_pos;
+      ra_len = (long)mcd_stream_read(ra, 1, RA_SIZE, v);
+      v->pos = pos;
+      off = pos - ra_pos;
+      if (off >= ra_len) break;   /* the end of the file */
+    }
+    size_t k = (size_t)(ra_len - off);
+    if (k > want - done) k = want - done;
+    memcpy((uint8 *)buf + done, ra + off, k);
+    v->pos += (long)k;
+    done += k;
+  }
+  return done / size;
+}
+
 int mcd_stream_seek(mcd_vfile *v, long off, int whence)
 {
   if (whence == SEEK_SET) v->pos = off;

@@ -3,7 +3,7 @@
 G   = ../src/gwenesis/src
 M68 = ../src/m68k
 CC ?= gcc
-DEFS = -DGWENESIS_MCD -DGWENESIS_LUT8 -DBLIP_MONO -DYM2612_DUMP_TABLES -DYM2612_CONST_TABLES -DYM2612_SILENT_FAST -DLINUX_EMU -DTARGET_GNW -DLSB_FIRST -DTABLES_FULL -DCPU68K_MULTI -DBUS_DISABLE_LOGGING=1
+DEFS = -DGWENESIS_MCD -DGWENESIS_LUT8 -DBLIP_MONO -DYM2612_DUMP_TABLES -DYM2612_CONST_TABLES -DYM2612_SILENT_FAST -DLINUX_EMU -DTARGET_GNW -DLSB_FIRST -DTABLES_FULL -DCPU68K_MULTI -DZ80_LOOP_SKIP -DBUS_DISABLE_LOGGING=1
 INC  = -Icompat -I../src -I../src/cd -I$(M68) -I$(G)/cpus/Z80 -I$(G)/sound -I$(G)/bus -I$(G)/vdp -I$(G)/io -I$(G)/savestate
 CFLAGS ?= -O2 -g -w -Werror=implicit-function-declaration -Werror=int-conversion
 SRC = mcd_host.c $(M68)/m68kcpu.c $(G)/cpus/Z80/Z80.c $(G)/sound/z80inst.c $(G)/sound/ym2612.c \
@@ -15,8 +15,12 @@ SRC = mcd_host.c $(M68)/m68kcpu.c $(G)/cpus/Z80/Z80.c $(G)/sound/z80inst.c $(G)/
 mcd_host: $(SRC) $(wildcard $(G)/*/*.h ../src/cd/*.h ../src/m68k/*.h) Makefile.mcd
 	$(CC) $(CFLAGS) $(DEFS) $(INC) $(SRC) -lm -o $@
 
+# the same, counting opcodes (tools/hot68k.py)
+mcd_ophist: $(SRC) Makefile.mcd
+	$(CC) $(CFLAGS) $(DEFS) -DMCD_OPHIST $(INC) $(SRC) -lm -o $@
+
 lr_host: lr_host.c
 	$(CC) -O2 -g -o $@ lr_host.c -ldl
 
 clean:
-	rm -f mcd_host lr_host
+	rm -f mcd_host mcd_ophist lr_host

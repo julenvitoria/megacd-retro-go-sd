@@ -505,6 +505,7 @@ static void megacd_frame(void)
   gwenesis_vdp_render_config();
 
   system_clock = 0;
+  Z80_IDLE_FLUSH();
   zclk = 0;
   ym2612_clock = 0;
   ym2612_index = 0;

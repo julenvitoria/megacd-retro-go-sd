@@ -51,8 +51,11 @@ SECTIONS
     *xip_boot.o(.text* .rodata*)
     *gw_core_bridge.o(.text* .rodata*)
     *gw_core_entry.o(.text* .rodata*)
-    *cpu68k.o(.text* .rodata*)
     *libgcc.a:*(.text* .rodata*)
+    /* big, and run on every slice or register write: no room in ITCM, but
+       a cache miss here costs much less than one in external flash */
+    *cpu68k.o(.text.cpu68k_run .text.cpu68k_init .text.cpu68k_map_update .text.cpu68k_set_page)
+    *(.text.scd_write_word_)
     *(.glue_7) *(.glue_7t)
     . = ALIGN(4);
     /* plain C: no constructors */
@@ -87,7 +90,15 @@ SECTIONS
   .core_itcm __ITCM_CORE_START__ : AT(__CORE_CODE_END__)
   {
     __CORE_ITCM_CODE_START__ = .;
+    /* the 68000's jump table: its pages are at address 0 (gen68k.py) */
+    KEEP(*(.cpu68k_itcm0))
+    ASSERT(cpu68k_pages == 0, "Error: the 68000's jump table is not at address 0");
     *(.cpu68k_itcm*)
+    /* what runs most besides the 68000 handlers (samples of the program
+       counter on the console, Batman Returns and Sonic CD), for the room
+       the handlers leave */
+    *cpu68k.o(.text*)
+    INCLUDE ld/itcm_hot.ld
     . = ALIGN(4);
     __CORE_ITCM_CODE_END__ = .;
   } >ITCM :itcm

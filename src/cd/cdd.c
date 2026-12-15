@@ -1666,7 +1666,7 @@ void cdd_read_audio(unsigned int samples)
 #else
       uint8 *ptr = cdc.ram;
 #endif
-      cdStreamRead(cdc.ram, 1, samples * 4, cdd.toc.tracks[cdd.index].fd);
+      cdStreamReadAudio(cdc.ram, 1, samples * 4, cdd.toc.tracks[cdd.index].fd);  /* GW_MCD: read ahead */
 
       /* process 16-bit (little-endian) stereo samples */
       for (i=0; i<samples; i++)

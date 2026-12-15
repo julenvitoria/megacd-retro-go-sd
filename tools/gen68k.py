@@ -79,6 +79,7 @@ class Handler:
         self.name = name
         self.lines = []
         self.cold = []
+        self.musashi = None             # (a thunk: the Musashi handler)
         self.n = 0
 
     def e(self, *lines):
@@ -478,7 +479,9 @@ def gen_bcc(g):
             h.cycles(10)
             h.dispatch(check=True)
         idle = cond in ('ne', 'eq')
-        g.assign(h, [0x6000 | (c << 8) | d for d in range(1, 255) if not (idle and d == 0xFA)], 'bcc')
+        g.assign(h, [0x6000 | (c << 8) | d for d in range(1, 255) if not (idle and d == 0xFA) and not (cond == 't' and d == 0xFE)], 'bcc')
+        if cond == 't':
+            gen_bra_self(g)
         if idle:
             gen_bcc_idle(g, c, cond)
         # .w
@@ -497,6 +500,21 @@ def gen_bcc(g):
             h.cycles(10)
             h.dispatch(check=True)
         g.assign(h, [0x6000 | (c << 8)], 'bcc')
+
+
+def gen_bra_self(g):
+    """BRA.S *: waiting for an interrupt, which comes at a run boundary.
+    All the turns left in the run at once, with the same cycles."""
+    h = g.new('bra_self')
+    h.e('#ifdef CPU68K_IDLE_SKIP',
+        'bic r2, r6, r6, asr #31',            # (the last turn may start past the end)
+        'mov r1, #%d' % (10 * MUL),
+        'udiv r2, r2, r1', 'mls r6, r2, r1, r6',
+        '#endif',
+        'sub r5, r5, #2')
+    h.cycles(10)
+    h.dispatch(check=True)
+    g.assign(h, [0x60FE], 'bcc')
 
 
 def gen_bcc_idle(g, c, cond):
@@ -1274,11 +1292,30 @@ PRELUDE = r'''
 /* Next instruction, leaving when the cycles are spent: a negative count
  * turns the opcode into 0000, whose entry (h_zero) tells the two apart,
  * with no branch and no flag touched on the way. */
+#ifdef CPU68K_ITCM_JT
+/* Two levels in ITCM: r7 = a page number per 16 opcodes, the pages (halfwords:
+ * ITCM addresses) at address 0. The 256 KB table stays in external flash,
+ * where most lookups missed the cache (a frame touches more of its lines than
+ * the D-cache holds), for the opcodes that are not in the hot list (h_cold). */
+    .macro JUMP_R0
+    lsr r1, r0, #4
+    and r2, r0, #15
+    ldrb r1, [r7, r1]
+    add r1, r2, r1, lsl #4
+    ldrh r1, [r1, r1]
+    bx r1
+    .endm
+#else
+    .macro JUMP_R0
+    ldr.w pc, [r7, r0, lsl #2]
+    .endm
+#endif
+
     .macro DISPATCH_CHECK
     ldrh r0, [r5], #2
     asr r3, r6, #31
     bic r0, r0, r3
-    ldr.w pc, [r7, r0, lsl #2]
+    JUMP_R0
     .endm
 
     .macro DISPATCH
@@ -1286,7 +1323,7 @@ PRELUDE = r'''
     DISPATCH_CHECK
 #else
     ldrh r0, [r5], #2
-    ldr.w pc, [r7, r0, lsl #2]
+    JUMP_R0
 #endif
     .endm
 
@@ -1401,6 +1438,14 @@ h_fallback:
     SYNC_IN
     DISPATCH_CHECK
 
+#ifdef CPU68K_ITCM_JT
+/* An opcode outside the hot list: the whole table, in flash. */
+    .thumb_func
+h_cold:
+    ldr r1, =cpu68k_jt_const
+    ldr.w pc, [r1, r0, lsl #2]
+#endif
+
 /* Memory through the memory_map handlers. In: r1 = address, r2 = value to
  * write. Out: r3 = value read. Keep r0-r2, r12 and the flags. */
     .macro SLOW_CALL fn, read
@@ -1479,6 +1524,7 @@ def gen_fallbacks(g, mdir, outdir):
         if key not in groups:
             idx = len(groups)
             h = g.new('f%d' % idx)
+            h.musashi = fns[op]
             h.e('movw r1, #%d' % idx, 'b.w h_fallback')
             groups[key] = h
         g.table[op] = groups[key].idx
@@ -1500,8 +1546,36 @@ HOT = ('h_move', 'h_moveq', 'h_b', 'h_db', 'h_tst', 'h_cmp', 'h_add', 'h_sub',
 COLD_MODES = ('ix', 'pcix', 'pcdi', 'a7')
 
 
+HOT_LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hot68k.txt')
+
+
+def read_hot_list():
+    """tools/hot68k.txt (made by tools/hot68k.py from what the games run):
+    the handlers worth ITCM, and which groups of 16 opcodes share a page of
+    the jump table."""
+    if not os.path.exists(HOT_LIST):
+        return None, None
+    names, share = set(), ''
+    for line in open(HOT_LIST):
+        line = line.split('#')[0].split()
+        if line and line[0] == 'pages':
+            share += line[1]
+        elif line:
+            names.add(line[0])
+    if not share:                   # (being made)
+        return None, None
+    assert len(share) == 8192
+    return names, bytes.fromhex(share)
+
+
+HOT_NAMES, HOT_PAGES = read_hot_list()
+
+
 def is_hot(h):
-    """Hot family, and no addressing mode that game code rarely uses."""
+    """In the hot list; without one: a hot family, and no addressing mode
+    that game code rarely uses."""
+    if HOT_NAMES is not None:
+        return (h.musashi or h.name) in HOT_NAMES
     if not h.name.startswith(HOT) or h.name.startswith(('h_bchg', 'h_bclr', 'h_bset')):
         return False
     parts = h.name.split('_')[1:]
@@ -1509,6 +1583,35 @@ def is_hot(h):
         return False
     # absolute long: only for MOVE (I/O ports, globals)
     return 'al' not in parts[1:] or parts[0].startswith('move')
+
+
+def itcm_table(g):
+    """The two-level jump table (CPU68K_ITCM_JT): see JUMP_R0."""
+    hot = {h.idx: h.name for h in g.handlers if is_hot(h)}
+    ops = [hot.get(t, 'h_cold') for t in g.table]
+    ops[0] = 'h_zero'
+    groups = [tuple(ops[i:i + 16]) for i in range(0, 65536, 16)]
+    if HOT_PAGES is not None:
+        # groups that share a page keep the handlers they agree on
+        level1 = list(HOT_PAGES)
+        assert level1.count(level1[0]) == 1     # (opcode 0000 is the end of the run)
+        pages = []
+        for n in range(max(level1) + 1):
+            same = [g_ for g_, m in zip(groups, level1) if m == n]
+            pages.append([s[0] if len(set(s)) == 1 else 'h_cold' for s in zip(*same)])
+    else:
+        pages = sorted(set(groups))
+        assert len(pages) <= 256, '%d pages in the ITCM jump table' % len(pages)
+        level1 = [pages.index(p) for p in groups]
+    print('gen68k: ITCM jump table: %d pages, %d bytes' % (len(pages), 4096 + 32 * len(pages)))
+    out = ['', '#ifdef CPU68K_ITCM_JT', '    .section .cpu68k_itcm0,"ax",%progbits   @ (at address 0)', '    .align 2',
+           '    .global cpu68k_pages', 'cpu68k_pages:']
+    for p in pages:                 # (in order of number)
+        for i in range(0, 16, 4):
+            out.append('    .hword ' + ', '.join('%s + 1' % n for n in p[i:i + 4]))
+    out += ['    .global cpu68k_level1', 'cpu68k_level1:']
+    out += ['    .byte ' + ','.join(map(str, level1[i:i + 32])) for i in range(0, 4096, 32)]
+    return out + ['#endif']
 
 
 def emit(g, outdir):
@@ -1543,6 +1646,7 @@ def emit(g, outdir):
         lines.append('    .rept %d\n    .word %s\n    .endr' % (n, names[cur]) if n > 1 else '    .word %s' % names[cur])
         cur, n = t, 1
     lines += ['    .global cpu68k_op0_const', '    .set cpu68k_op0_const, %s' % names[g.table[0]], '#endif']
+    lines += itcm_table(g)
     with open(os.path.join(outdir, 'cpu68k_gen.S'), 'w') as f:
         f.write('\n'.join(lines) + '\n')
 

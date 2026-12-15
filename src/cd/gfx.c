@@ -454,58 +454,61 @@ int gfx_context_load(uint8 *state)
   return bufferptr;
 }
 
-INLINE void gfx_render(uint32 bufferIndex, uint32 width)
+/* GW_MCD: the registers and the tables' addresses are read once per line (a
+ * byte written to the Word-RAM could be any of them for the compiler, which
+ * read them again for every dot), and the code is in fast RAM */
+#ifndef GFX_FAST_CODE
+#define GFX_FAST_CODE
+#endif
+static GFX_FAST_CODE void gfx_render(uint32 bufferIndex, uint32 width)
 {
-  uint8 pixel_in, pixel_out;
-  uint16 stamp_data;
-  uint32 stamp_index;
+  const unsigned int mode = scd.regs[0x58>>1].byte.l;
+  const unsigned int prio = PRIO_MODE;
 
   /* bits [1:0] of 32x32 pixels stamp index are masked (see Chuck Rock II - Son of Chuck) */
-  uint32 stamp_mask = (scd.regs[0x58>>1].byte.l & 0x02) ? 0x7fc : 0x7ff;
+  const uint32 stamp_mask = (mode & 0x02) ? 0x7fc : 0x7ff;
+  const uint32 stamp_size = (mode & 0x02) << 2;
 
   /* pixel map start position for current line (13.3 format converted to 13.11) */
   /* (GW_MCD: the trace vector is 8-aligned, so its 4 words are in the same 128K block) */
-  uint16 *trace = (uint16 *)WRAM_P(gfx.traceOff);
+  const uint16 *trace = (uint16 *)WRAM_P(gfx.traceOff);
   uint32 xpos = trace[0] << 8;
   uint32 ypos = trace[1] << 8;
 
   /* pixel map offset values for current line (5.11 format) */
-  uint32 xoffset = (int16) trace[2];
-  uint32 yoffset = (int16) trace[3];
+  const uint32 xoffset = (int16) trace[2];
+  const uint32 yoffset = (int16) trace[3];
+
+  /* stamp map table (GW_MCD: aligned on its size, at most 128K: in one block) */
+  const uint16 *map = (uint16 *)WRAM_P(gfx.mapOff);
+
+  uint8 *const wram[2] = { scd.wram[0], scd.wram[1] };
+  const uint8 *const lut_cell = gfx.lut_cell;
+  const uint8 *const lut_pixel = gfx.lut_pixel;
+  const uint32 dotMask = gfx.dotMask;
+  /* stamp map repeated, or 24-bit range */
+  const uint32 range = (mode & 0x01) ? dotMask : 0xffffff;
+  const unsigned int stampShift = gfx.stampShift;
+  const unsigned int mapShift = gfx.mapShift;
+  const unsigned int bufferOffset = gfx.bufferOffset;
 
   /* next trace vector, with address overflow */
   gfx.traceOff = (gfx.traceOff + 8) & 0x3fff8;
 
-  /* stamp map table (GW_MCD: aligned on its size, at most 128K: in one block) */
-  uint16 *map = (uint16 *)WRAM_P(gfx.mapOff);
-
   /* process all dots */
   while (width--)
   {
-    /* check if stamp map is repeated */
-    if (scd.regs[0x58>>1].byte.l & 0x01)
-    {
-      /* stamp map range */
-      xpos &= gfx.dotMask;
-      ypos &= gfx.dotMask;
-    }
-    else
-    {
-      /* 24-bit range */
-      xpos &= 0xffffff;
-      ypos &= 0xffffff;
-    }
+    unsigned int pixel_in, pixel_out = 0;   /* 0 outside the stamp map and for stamp 0 */
+    uint8 *out;
 
-    /* check if pixel is outside stamp map */
-    if ((xpos | ypos) & ~gfx.dotMask)
-    {
-      /* force pixel output to 0 */
-      pixel_out = 0x00;
-    }
-    else
+    xpos &= range;
+    ypos &= range;
+
+    /* check if pixel is inside stamp map */
+    if (!((xpos | ypos) & ~dotMask))
     {
       /* read stamp map table data */
-      stamp_data = map[(xpos >> gfx.stampShift) | ((ypos >> gfx.stampShift) << gfx.mapShift)];
+      uint32 stamp_data = map[(xpos >> stampShift) | ((ypos >> stampShift) << mapShift)];
 
       /* stamp generator base index                                     */
       /* sss ssssssss ccyyyxxx (16x16) or sss sssssscc ccyyyxxx (32x32) */
@@ -513,12 +516,12 @@ INLINE void gfx_render(uint32 bufferIndex, uint32 width)
       /*        c = cell offset  (0-3 for 16x16, 0-15 for 32x32)        */
       /*      yyy = line offset  (0-7)                                  */
       /*      xxx = pixel offset (0-7)                                  */
-      stamp_index = (stamp_data & stamp_mask) << 8;
+      uint32 stamp_index = (stamp_data & stamp_mask) << 8;
 
       if (stamp_index)
       {
         /* extract HFLIP & ROTATION bits */
-        stamp_data = (stamp_data >> 13) & 7;
+        stamp_data >>= 13;
 
         /* cell offset (0-3 or 0-15)                             */
         /* table entry = yyxxshrr (8 bits)                       */
@@ -526,65 +529,37 @@ INLINE void gfx_render(uint32 bufferIndex, uint32 width)
         /*       xx = cell column (0-3) = (xpos >> (11 + 3)) & 3 */
         /*        s = stamp size (0=16x16, 1=32x32)              */
         /*      hrr = HFLIP & ROTATION bits                      */
-        stamp_index |= gfx.lut_cell[stamp_data | ((scd.regs[0x58>>1].byte.l & 0x02) << 2 ) | ((ypos >> 8) & 0xc0) | ((xpos >> 10) & 0x30)] << 6;
-            
+        stamp_index |= lut_cell[stamp_data | stamp_size | ((ypos >> 8) & 0xc0) | ((xpos >> 10) & 0x30)] << 6;
+
         /* pixel  offset (0-63)                              */
         /* table entry = yyyxxxhrr (9 bits)                  */
         /* with: yyy = pixel row  (0-7) = (ypos >> 11) & 7   */
         /*       xxx = pixel column (0-7) = (xpos >> 11) & 7 */
         /*       hrr = HFLIP & ROTATION bits                 */
-        stamp_index |= gfx.lut_pixel[stamp_data | ((xpos >> 8) & 0x38) | ((ypos >> 5) & 0x1c0)];
+        stamp_index |= lut_pixel[stamp_data | ((xpos >> 8) & 0x38) | ((ypos >> 5) & 0x1c0)];
 
-        /* read pixel pair (2 pixels/byte) */
-        pixel_out = WRAM_RB(stamp_index >> 1);
-
-        /* extract left or rigth pixel */
-        if (stamp_index & 1)
-        {
-           pixel_out &= 0x0f;
-        }
-        else
-        {
-           pixel_out >>= 4;
-        }
-      }
-      else
-      {
-        /* stamp 0 is not used: force pixel output to 0 */
-        pixel_out = 0x00;
+        /* read pixel pair (2 pixels/byte), extract left or right pixel */
+        pixel_out = READ_BYTE(wram[stamp_index >> 18], (stamp_index >> 1) & 0x1ffff);
+        pixel_out = (stamp_index & 1) ? (pixel_out & 0x0f) : (pixel_out >> 4);
       }
     }
 
-    /* read out paired pixel data */
-    pixel_in = WRAM_RB((bufferIndex >> 1) & 0x3ffff);
-
-    /* update left or rigth pixel */
-    if (bufferIndex & 1)
+    /* read out paired pixel data, update left or right pixel */
     {
-      pixel_out |= (pixel_in & 0xf0);
-    }
-    else
-    {
-      pixel_out = (pixel_out << 4) | (pixel_in & 0x0f);
+      uint32 o = (bufferIndex >> 1) & 0x3ffff;
+      out = wram[o >> 17];
+      o &= 0x1ffff;
+      pixel_in = READ_BYTE(out, o);
+      if (bufferIndex & 1) pixel_out |= pixel_in & 0xf0;
+      else pixel_out = (pixel_out << 4) | (pixel_in & 0x0f);
+
+      /* priority mode write to image buffer */
+      if (prio) pixel_out = gfx_prio(prio, pixel_in, pixel_out);
+      WRITE_BYTE(out, o, pixel_out);
     }
 
-    /* priority mode write */
-    pixel_out = gfx_prio(PRIO_MODE, pixel_in, pixel_out);
-
-    /* write data to image buffer */
-    WRAM_WB((bufferIndex >> 1) & 0x3ffff, pixel_out);
-
-    /* check current pixel position  */
-    if ((bufferIndex & 7) != 7)
-    {
-      /* next pixel */
-      bufferIndex++;
-    }
-    else
-    {
-      /* next cell: increment image buffer offset by one column (minus 7 pixels) */
-      bufferIndex += gfx.bufferOffset;
-    }
+    /* next pixel, or next cell: increment image buffer offset by one column (minus 7 pixels) */
+    bufferIndex += ((bufferIndex & 7) != 7) ? 1 : bufferOffset;
 
     /* increment pixel position */
     xpos += xoffset;

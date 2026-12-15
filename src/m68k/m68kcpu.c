@@ -366,6 +366,9 @@ void m68k_run(unsigned int cycles)
       mcd_pctrace[c_][mcd_pctrace_n[c_]++ & 255] = REG_PC; }
 #endif
     REG_IR = m68ki_read_imm_16();
+#ifdef MCD_OPHIST   /* (host: what the games run, for tools/hot68k.py) */
+    { extern unsigned mcd_ophist[0x10000]; mcd_ophist[REG_IR]++; }
+#endif
 
 #ifdef GWENESIS_MCD
     /* 68K bus access refresh delay (Mega Drive / Genesis specific, main CPU only) */
@@ -549,7 +552,10 @@ typedef struct { void (*fn)(void); unsigned short cyc; } cpu68k_fb_t;
 unsigned int cpu68k_fallbacks;
 unsigned int cpu68k_cur_cyc;
 
-void cpu68k_fallback(unsigned int op, unsigned int idx)
+#ifndef MCD_FAST_CODE
+#define MCD_FAST_CODE
+#endif
+MCD_FAST_CODE void cpu68k_fallback(unsigned int op, unsigned int idx)
 {
   cpu68k_fallbacks++;
   REG_IR = op;

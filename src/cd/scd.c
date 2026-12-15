@@ -177,7 +177,10 @@ void prg_ram_dma_w(unsigned int length)
 /*--------------------------------------------------------------------------*/
 /* PRG-RAM write protected area                                             */
 /*--------------------------------------------------------------------------*/
-static void prg_ram_write_byte(unsigned int address, unsigned int data)
+#ifndef MCD_FAST_CODE
+#define MCD_FAST_CODE
+#endif
+static MCD_FAST_CODE void prg_ram_write_byte(unsigned int address, unsigned int data)
 {
   address &= 0x7ffff;
   if (address >= (scd.regs[0x02>>1].byte.h << 9))
@@ -190,7 +193,7 @@ static void prg_ram_write_byte(unsigned int address, unsigned int data)
 #endif
 }
 
-static void prg_ram_write_word(unsigned int address, unsigned int data)
+static MCD_FAST_CODE void prg_ram_write_word(unsigned int address, unsigned int data)
 {
   address &= 0x7fffe;
   if (address >= (scd.regs[0x02>>1].byte.h << 9))

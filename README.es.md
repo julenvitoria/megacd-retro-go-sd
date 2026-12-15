@@ -11,7 +11,10 @@ ejecuta juegos de Mega-CD.
   Mega-CD lleva dos. Un generador en Python escribe el núcleo; las
   instrucciones que no hace él las hace Musashi, así que está completo desde
   el principio. En la consola, un bucle de prueba fue a 110 MHz emulados
-  frente a 30 con Musashi.
+  frente a 30 con Musashi. Los manejadores que van a la ITCM se eligen con lo
+  que ejecutan los juegos (`tools/hot68k.py` -> `tools/hot68k.txt`), y la
+  tabla de saltos tiene dos niveles y también está ahí; lo demás se ejecuta
+  desde la flash externa.
 - **Un banco de pruebas** (`test68k/`) que pasa el millón de tests de
   [SingleStepTests/680x0](https://github.com/SingleStepTests/680x0) en el
   Cortex-M7 de QEMU (el que trae gwemu) en unos 15 segundos.

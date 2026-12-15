@@ -131,6 +131,7 @@ static void run_frame(void) {
     gwenesis_vdp_set_buffer(&screen[320 * (240 - screen_height) / 2]);
     gwenesis_vdp_set_buffer8(use_lut8 ? &screen8[320 * (240 - screen_height) / 2] : NULL);
     gwenesis_vdp_render_config();
+    Z80_IDLE_FLUSH();
     system_clock = 0; zclk = 0;
     if (mcd) mcd_frame_start();
     ym2612_clock = 0; ym2612_index = 0;
@@ -234,6 +235,9 @@ static int pad_bit(const char *name) {
 
 unsigned mcd_hfetch[2];
 int mcd_wlog;
+#ifdef MCD_OPHIST
+unsigned mcd_ophist[0x10000];
+#endif
 #ifdef MCD_M7
 /* semihosting passes no environment: leading NAME=VALUE arguments stand in for it */
 static char *m7_env[16];
@@ -375,6 +379,14 @@ int main(int argc, char **argv) {
                     m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC), m68k_get_reg(M68K_REG_D0), s68k_get_reg(M68K_REG_D0),
                     m68k_get_reg(M68K_REG_SR), s68k_get_reg(M68K_REG_SR));
         }
+#ifdef MCD_OPHIST   /* opcode counts, without the first 5 seconds (the BIOS): tools/hot68k.py */
+        if (fr == 300) memset(mcd_ophist, 0, sizeof mcd_ophist);
+        if (fr == frames - 1 && getenv("MCD_OPHIST")) {
+            FILE *o = fopen(getenv("MCD_OPHIST"), "w");
+            for (int i = 0; o && i < 0x10000; i++) if (mcd_ophist[i]) fprintf(o, "%04x %u\n", i, mcd_ophist[i]);
+            if (o) fclose(o);
+        }
+#endif
         if (mcd && getenv("MCD_PCF"))
             fprintf(stderr, "PCF main=%06x sub=%06x a0=%x d0=%x\n", m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC),
                     s68k_get_reg(M68K_REG_A0), s68k_get_reg(M68K_REG_D0));

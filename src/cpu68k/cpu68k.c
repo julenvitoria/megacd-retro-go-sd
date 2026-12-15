@@ -75,7 +75,12 @@ void cpu68k_init(void) {
     extern const void *const cpu68k_jt_const[0x10000];
     extern const char cpu68k_op0_const[];
     if (!cpu68k_jt) {
+#ifdef CPU68K_ITCM_JT
+        extern const unsigned char cpu68k_level1[4096];   /* (two levels, in ITCM: gen68k.py) */
+        cpu68k_jt = (const void **)cpu68k_level1;
+#else
         cpu68k_jt = (const void **)cpu68k_jt_const;
+#endif
         cpu68k_op0 = cpu68k_op0_const;
     }
 #else

@@ -11,7 +11,9 @@ Mega-CD games yet.
   Mega-CD needs two of them. A Python generator writes the core; the
   opcodes it does not run natively go to Musashi, so it is complete from
   the start. On the console, a test loop ran at 110 emulated MHz against
-  30 for Musashi.
+  30 for Musashi. The handlers that go to ITCM are chosen from what the
+  games run (`tools/hot68k.py` -> `tools/hot68k.txt`), and the jump table has
+  two levels and is there too; the rest runs from external flash.
 - **A test harness** (`test68k/`) that runs the million
   [SingleStepTests/680x0](https://github.com/SingleStepTests/680x0) tests
   on QEMU's Cortex-M7 (the one in gwemu) in about 15 seconds.
