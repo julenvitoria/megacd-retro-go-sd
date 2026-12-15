@@ -207,20 +207,82 @@ static inline int16_t sat16(int32_t v)
   return v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v;
 }
 
+/* The sound goes through the firmware's PCM ring (pcm_attach): its DMA
+ * interrupt takes a frame of samples every 1/60 s, so a frame that takes
+ * longer than that to emulate (a drawn one) lives off the stock instead of
+ * repeating the last 16 ms, and the quick ones after it fill it again. The
+ * stock is also the clock: the loop waits while it is full, and a frame is
+ * drawn only if there is enough of it. */
+#define SND_RING 4096   /* a power of 2; 4.6 frames at 60 Hz, 3.8 at 50 */
+static int16_t snd_ring[SND_RING];
+static volatile uint16_t snd_head, snd_tail;
+
+static unsigned snd_stock(void) { return (uint16_t)(snd_head - snd_tail) & (SND_RING - 1); }
+
+/* the speed-up option keeps the firmware's own pacing */
+static bool snd_paced(void) { return odroid_system_get_app()->speedupEnabled == SPEEDUP_1x; }
+
+static void megacd_sound_start(void)
+{
+  snd_head = snd_tail = 0;
+  audio_start_playing(gwenesis_audio_buffer_lenght);
+  pcm_attach(snd_ring, SND_RING, &snd_head, &snd_tail);
+}
+
 static void megacd_sound_submit(void)
 {
-  if (common_emu_sound_loop_is_muted()) return;
-  int16_t factor = common_emu_sound_get_volume();
-  int16_t *out = audio_get_active_buffer();
-  uint16_t n = audio_get_buffer_length();
-  static int16_t mix[GWENESIS_AUDIO_BUFFER_CAPACITY];
-  if (n > GWENESIS_AUDIO_BUFFER_CAPACITY) n = GWENESIS_AUDIO_BUFFER_CAPACITY;
-  /* Mega Drive (x3 / 2 as mcd_host), then the PCM and CD audio on top */
-  for (int i = 0; i < n; i++)
-    mix[i] = sat16((gwenesis_ym2612_buffer[i] + gwenesis_sn76489_buffer[i]) * 3 / 2);
-  mcd_audio(mix, n);
-  for (int i = 0; i < n; i++)
-    out[i] = sat16(((int32_t)mix[i] * factor) >> 8);
+  unsigned n = gwenesis_audio_buffer_lenght;
+  bool muted = common_emu_sound_loop_is_muted();
+  /* (every frame: the firmware lets go of the ring when it restarts the DMA) */
+  pcm_audio_set(muted ? 0 : common_emu_sound_get_volume(), 1);
+  pcm_audio_enable(1);
+  int16_t *mix = gwenesis_ym2612_buffer;
+  if (muted) {
+    memset(mix, 0, n * sizeof *mix);
+  } else {
+    /* Mega Drive (x3 / 2 as mcd_host), then the PCM and CD audio on top */
+    for (unsigned i = 0; i < n; i++)
+      mix[i] = sat16((gwenesis_ym2612_buffer[i] + gwenesis_sn76489_buffer[i]) * 3 / 2);
+    mcd_audio(mix, n);
+  }
+  unsigned room = SND_RING - 1 - snd_stock(), h = snd_head;
+  if (n > room) n = room;   /* only with the speed-up option */
+  for (unsigned i = 0; i < n; i++) {
+    snd_ring[h] = mix[i];
+    h = (h + 1) & (SND_RING - 1);
+  }
+  __DMB();
+  snd_head = (uint16_t)h;
+}
+
+/* wait until the next frame fits with two in stock */
+static void megacd_sound_wait(void)
+{
+  if (!snd_paced()) { common_emu_sound_sync(false); return; }
+  uint32_t t0 = HAL_GetTick();
+  while (snd_stock() > 2 * gwenesis_audio_buffer_lenght && HAL_GetTick() - t0 < 100)
+    cpumon_sleep();
+}
+
+/* Draw this frame? A drawn frame takes up to 1.7 times 1/60 s here: yes with
+ * two frames in stock. Below that, skip until the stock recovers, for at
+ * most 7 frames. If the skipped ones alone take longer than real time the
+ * machine cannot keep up (Batman Returns' car): then one in four. */
+static bool megacd_sound_draw(bool firmware_says)
+{
+  static unsigned skipped, t0, skip_ms16;   /* mean time of a skipped frame, ms / 16 */
+  static bool drew = true;
+  uint32_t now = HAL_GetTick();
+  if (!drew) skip_ms16 += (int)(((now - t0) * 16) - skip_ms16) / 8;
+  t0 = now;
+  bool draw;
+  if (!snd_paced())
+    draw = firmware_says;
+  else
+    draw = snd_stock() >= 2 * gwenesis_audio_buffer_lenght ||
+           skipped >= (skip_ms16 > 16000u / gwenesis_refresh_rate + 16 ? 3 : 7);
+  skipped = draw ? 0 : skipped + 1;
+  return drew = draw;
 }
 
 /* ------------------------------------------------------------------ */
@@ -591,7 +653,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 
   common_emu_enable_dwt_cycles();
   lcd_wait_for_vblank();
-  audio_start_playing(gwenesis_audio_buffer_lenght);
+  megacd_sound_start();
 
   while (true) {
     wdog_refresh();
@@ -607,9 +669,9 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
       ODROID_DIALOG_CHOICE_LAST};
     common_emu_input_loop(&joystick, options, &megacd_repaint);
     common_emu_input_loop_handle_turbo(&joystick);
-    /* the firmware's pacing: a frame is drawn or skipped (no VDP lines, no
-       swap) to keep up with the sound */
-    drawFrame = common_emu_frame_loop();
+    /* a frame is drawn or skipped (no VDP lines, no swap) to keep up with
+       the sound */
+    drawFrame = megacd_sound_draw(common_emu_frame_loop());
 #ifdef MCD_NOSKIP
     drawFrame = 1;
 #endif
@@ -635,7 +697,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     }
     {
       PROF_ENTER(PROF_WAIT);
-      common_emu_sound_sync(false);
+      megacd_sound_wait();
       PROF_LEAVE();
     }
   }
