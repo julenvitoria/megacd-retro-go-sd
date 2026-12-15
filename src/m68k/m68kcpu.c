@@ -589,7 +589,12 @@ m68ki_cpu_core s68k;
 #ifdef GWENESIS_MCD
 int mcd_refresh_on = 1;
 /* cycles of the main CPU's current instruction (counted after it runs) */
+#ifdef CPU68K
+/* the Thumb-2 core charges an instruction's cycles in its handler: not known here */
+int m68k_main_cycles(void) { return 0; }
+#else
 int m68k_main_cycles(void) { return CYC_INSTRUCTION[m68k.ir]; }
+#endif
 #endif
 
 unsigned int m68k_get_reg(m68k_register_t reg)

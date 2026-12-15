@@ -9,12 +9,21 @@
 
 #include "blip_buf.h"
 
+
 #ifdef BLIP_ASSERT
 #include <assert.h>
 #endif
 #include <limits.h>
 #include <string.h>
 #include <stdlib.h>
+
+/* GW_MCD: on the console the buffers come from the core's allocator (mcd.c) */
+#ifdef GW_MCD_ALLOC
+#include <stddef.h>
+void *mcd_alloc(size_t size);
+#define malloc(n) mcd_alloc(n)
+#define free(p) ((void)(p))
+#endif
 
 /* Library Copyright (C) 2003-2009 Shay Green. This library is free software;
 you can redistribute it and/or modify it under the terms of the GNU Lesser

@@ -44,8 +44,9 @@
 #include "pcm.h"
 #include "cd_cart.h"
 
-/* GW_MCD: one instance (mcd.c) instead of GPGX's cartridge union */
-#define scd scd_hw
+/* GW_MCD: one instance (mcd.c) instead of GPGX's cartridge union, reached
+ * through a pointer so the platform can put its ~31 KB where it fits */
+#define scd (*scd_hw)
 
 /* CD hardware models */
 #define CD_TYPE_DEFAULT       0x00
@@ -90,7 +91,7 @@ typedef struct
   pcm_t pcm_hw;               /* PCM chip */
 } cd_hw_t;
 
-extern cd_hw_t scd_hw;
+extern cd_hw_t *scd_hw;
 
 /* GW_MCD: Word-RAM access by 2M offset (0-$3FFFF) */
 #define WRAM_P(o)     (scd.wram[((o) >> 17) & 1] + ((o) & 0x1ffff))

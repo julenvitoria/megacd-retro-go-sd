@@ -33,7 +33,9 @@ uintptr_t cpu68k_maps[3][256];       /* the first CPU's (see cpu68k_init) */
 const void **cpu68k_jt;
 const void *cpu68k_op0;
 
+#ifndef CPU68K_CONST_JT
 static const void *s_jt[0x10000];
+#endif
 
 void cpu68k_set_page(int bank, const unsigned char *base, int rd, int wr) {
     uintptr_t e = (uintptr_t)base - ((uintptr_t)bank << 16);
@@ -68,6 +70,15 @@ void cpu68k_set_maps(uintptr_t (*maps)[256]) {
 }
 
 void cpu68k_init(void) {
+#ifdef CPU68K_CONST_JT
+    /* the table is read-only data (gen68k.py), in flash with the rest */
+    extern const void *const cpu68k_jt_const[0x10000];
+    extern const char cpu68k_op0_const[];
+    if (!cpu68k_jt) {
+        cpu68k_jt = (const void **)cpu68k_jt_const;
+        cpu68k_op0 = cpu68k_op0_const;
+    }
+#else
     if (!cpu68k_jt) {
         unsigned op = 0;
         for (unsigned i = 0; i < cpu68k_rle_count; i++) {
@@ -78,6 +89,7 @@ void cpu68k_init(void) {
         s_jt[0] = cpu68k_handlers[1];            /* handler 1 = h_zero */
         cpu68k_jt = s_jt;
     }
+#endif
     if (!m68ki_cpu.asm_maps)
         m68ki_cpu.asm_maps = cpu68k_maps;
     cpu68k_map_update();
@@ -135,6 +147,17 @@ void cpu68k_run(unsigned int cycles) {
     while (m68ki_cpu.cycles < cycles) {
         m68ki_cpu.cycle_end = cycles;
         cpu68k_exec();
+#ifdef GWENESIS_MCD
+        {   /* main 68000 bus refresh delay (Genesis Plus GX: 2 CPU cycles every 128),
+               charged per run instead of per instruction */
+            extern int mcd_refresh_on;
+            if (m68k_cur == &m68k && mcd_refresh_on)
+                while (m68ki_cpu.cycles >= m68ki_cpu.refresh_cycles) {
+                    m68ki_cpu.refresh_cycles += 128 * 7;
+                    m68ki_cpu.cycles += 2 * 7;
+                }
+        }
+#endif
         if (CPU_STOPPED) {
             m68ki_cpu.cycles = cycles;
             break;

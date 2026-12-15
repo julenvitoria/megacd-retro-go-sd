@@ -626,6 +626,9 @@ def gen_addq(g):
                         h.alu(op, size, 'r3', 'r2', 'r2')
                         h.unshift(op, size, 'r2')
                         h.dst_store(dst, size)
+                        if dst == 'dn' and op == 'add':
+                            # Mega-CD (Genesis Plus GX): a counting loop is not a poll loop
+                            h.e('#ifdef GWENESIS_MCD', 'mov r1, #0', 'str r1, [r4, #OFF_POLLDET]', '#endif')
                         if dst == 'dn':
                             h.cycles(8 if size == 'l' else 4)
                         else:
@@ -1373,6 +1376,12 @@ h_fallback:
     .macro SLOW_CALL fn, read
     mrs r3, apsr
     push {r0-r3, r12, lr}
+#ifdef GWENESIS_MCD
+    /* the handlers read m68k.pc (poll detection, the VDP status open bus) */
+    ldr r0, [r4, #OFF_PCBIAS]
+    sub r0, r5, r0
+    str r0, [r4, #OFF_PC]
+#endif
     ldr r0, [r4, #OFF_CYCLE_END]
     sub r0, r0, r6
     sub r0, r0, #1
@@ -1489,6 +1498,21 @@ def emit(g, outdir):
               '    .global cpu68k_handlers', 'cpu68k_handlers:',
               '    .word h_fallback', '    .word h_zero']
     lines += ['    .word %s' % h.name for h in g.handlers]
+    # The whole jump table, read-only (-DCPU68K_CONST_JT: cpu68k.c uses it instead
+    # of building 256 KB of RAM from the run-length table): for a core whose
+    # read-only data lives in external flash. Entry 0 is h_zero, like s_jt.
+    names = ['h_fallback', 'h_zero'] + [h.name for h in g.handlers]
+    lines += ['', '#ifdef CPU68K_CONST_JT', '    .section .rodata.cpu68k_jt,"a",%progbits', '    .align 2',
+              '    .global cpu68k_jt_const', 'cpu68k_jt_const:', '    .word h_zero']
+    cur, n = g.table[1], 0
+    for op in range(1, 65537):
+        t = g.table[op] if op < 65536 else None
+        if t == cur:
+            n += 1
+            continue
+        lines.append('    .rept %d\n    .word %s\n    .endr' % (n, names[cur]) if n > 1 else '    .word %s' % names[cur])
+        cur, n = t, 1
+    lines += ['    .global cpu68k_op0_const', '    .set cpu68k_op0_const, %s' % names[g.table[0]], '#endif']
     with open(os.path.join(outdir, 'cpu68k_gen.S'), 'w') as f:
         f.write('\n'.join(lines) + '\n')
 

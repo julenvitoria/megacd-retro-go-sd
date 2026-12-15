@@ -60,9 +60,13 @@ typedef struct
   uint8 enabled;      /* PCM chip ON/OFF status */
   uint8 status;       /* channels ON/OFF status */
   uint8 index;        /* current channel index */
-  uint8 *ram;         /* 64k external RAM (GW_MCD: a pointer, set by mcd_init) */
+  uint8 *ram[16];     /* 64k external RAM (GW_MCD: 16 x 4K, each anywhere: mcd_init) */
+  uint8 bank_n;       /* GW_MCD: which 4K the bank pointer is */
   uint32 cycles;
 } pcm_t;
+
+/* GW_MCD: a byte of the 64K external RAM */
+#define PCM_RAM(i) (pcm.ram[((i) >> 12) & 0x0f][(i) & 0xfff])
 
 /* Function prototypes */
 extern void pcm_init(double clock, int rate);

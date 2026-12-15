@@ -109,6 +109,10 @@ static void run_line_to(unsigned target) {
 }
 
 static uint16_t screen[320 * 240];
+/* MCD_LUT8=1: the 8-bit output the console uses (gwenesis_vdp_set_buffer8),
+ * shown through the palette built at the end of the frame */
+static uint8_t screen8[320 * 240];
+static int use_lut8;
 
 /* One frame, the shape of main_gwenesis.c (Genesis Plus GX's order). */
 static void run_frame(void) {
@@ -117,6 +121,7 @@ static void run_frame(void) {
     screen_width = REG12_MODE_H40 ? 320 : 256;
     lines_per_frame = mode_pal ? LINES_PER_FRAME_PAL : LINES_PER_FRAME_NTSC;
     gwenesis_vdp_set_buffer(&screen[320 * (240 - screen_height) / 2]);
+    gwenesis_vdp_set_buffer8(use_lut8 ? &screen8[320 * (240 - screen_height) / 2] : NULL);
     gwenesis_vdp_render_config();
     system_clock = 0; zclk = 0;
     if (mcd) mcd_frame_start();
@@ -173,6 +178,17 @@ static void write_ppm(const char *path) {
     FILE *f = fopen(path, "wb");
     if (!f) return;
     fprintf(f, "P6\n320 240\n255\n");
+    if (use_lut8) {
+        unsigned clut[256];
+        gwenesis_vdp_lut8_clut(clut);
+        for (int i = 0; i < 320 * 240; i++) {
+            unsigned c = clut[screen8[i]];
+            unsigned char rgb[3] = { c >> 16, c >> 8, c };
+            fwrite(rgb, 1, 3, f);
+        }
+        fclose(f);
+        return;
+    }
     for (int i = 0; i < 320 * 240; i++) {
         uint16_t p = screen[i];
         unsigned char rgb[3] = { (p >> 11) << 3 | (p >> 13), ((p >> 5) & 63) << 2 | ((p >> 9) & 3), (p & 31) << 3 | ((p >> 2) & 7) };
@@ -207,6 +223,7 @@ static int pad_bit(const char *name) {
     return -1;
 }
 
+unsigned mcd_hfetch[2];
 int main(int argc, char **argv) {
     if (argc < 3) {
         fprintf(stderr, "usage: %s ROM OUTDIR [FRAMES] [\"frame button ...\"]\n", argv[0]);
@@ -239,10 +256,16 @@ int main(int argc, char **argv) {
     ROM_DATA = rom; ROM_DATA_LENGTH = n;
     mkdir(argv[2], 0755);
 
+    {   /* what the console's platform layer provides (main_megacd.c) */
+        extern unsigned char *VRAM;
+        static unsigned char vram[0x10000];
+        VRAM = vram;
+    }
     load_cartridge();
     power_on();
     if (mcd) {
-        mcd_mem_t mem = { ROM_DATA, mcd_prg, { mcd_wram[0], mcd_wram[1] }, mcd_pcm };
+        mcd_mem_t mem = { ROM_DATA, mcd_prg, { mcd_wram[0], mcd_wram[1] } };
+        for (int b = 0; b < 16; b++) mem.pcm_ram[b] = &mcd_pcm[b << 12];
         mcd_init(&mem, mode_pal, mode_pal ? GWENESIS_AUDIO_FREQ_PAL : GWENESIS_AUDIO_FREQ_NTSC);
         if (strcmp(argv[1], "-")) {
             int r = mcd_load_cd(argv[1]);
@@ -251,6 +274,14 @@ int main(int argc, char **argv) {
     }
     reset_emulation();
     if (mcd) mcd_reset();
+    if (getenv("MCD_DUMP_YM")) {
+        /* the YM2612 tables for the console build (src/ym2612_tables.h) */
+        extern void ym2612_dump_tables(FILE *f);
+        FILE *o = fopen(getenv("MCD_DUMP_YM"), "w");
+        ym2612_dump_tables(o);
+        fclose(o);
+        return 0;
+    }
 
     char path[1024];
     snprintf(path, sizeof path, "%s/audio.wav", argv[2]);
@@ -259,6 +290,8 @@ int main(int argc, char **argv) {
 #ifdef GWENESIS_MCD
     { extern int mcd_refresh_on; if (getenv("MCD_NOREFRESH")) mcd_refresh_on = 0; }
 #endif
+    use_lut8 = getenv("MCD_LUT8") != NULL;
+    memset(screen8, GWENESIS_LUT8_BLACK, sizeof screen8);
     for (int fr = 0; fr < frames; fr++) {
         if (getenv("MCD_FRAMES")) fprintf(stderr, "FRAME %d\n", fr);
 #ifdef MCD_WATCH
@@ -344,6 +377,7 @@ int main(int argc, char **argv) {
         }
     }
     wav_close();
+    fprintf(stderr, "HFETCH main=%u sub=%u\n", mcd_hfetch[0], mcd_hfetch[1]);
     return 0;
 }
 
@@ -375,3 +409,6 @@ void error(char *fmt, ...)
 }
 #endif
 
+
+/* where Gwenesis' 68000 RAM and YM2612 tables go: on a PC, the heap */
+void *gwenesis_mcd_calloc(size_t n, size_t size) { return calloc(n, size); }

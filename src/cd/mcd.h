@@ -9,11 +9,13 @@ typedef struct {
   const unsigned char *bios;   /* 128 KB BOOT ROM (read only: may be in flash) */
   unsigned char *prg_ram;      /* 512 KB */
   unsigned char *wram[2];      /* Word RAM: 2 x 128 KB, $00000-$1FFFF and $20000-$3FFFF */
-  unsigned char *pcm_ram;      /* 64 KB */
+  unsigned char *pcm_ram[16];  /* 64 KB, in 4 KB pieces (each anywhere) */
 } mcd_mem_t;
 
+void mcd_alloc_state(void);   /* GW_MCD_ALLOC: allocate the state now (it is otherwise on demand) */
 void mcd_init(const mcd_mem_t *mem, int pal, int samplerate);
 int  mcd_load_cd(const char *path);   /* .cue, .iso or .bin; 0 = no CD image */
+int  mcd_disc_region(void);            /* 'U', 'E' or 'J', after mcd_load_cd() */
 void mcd_reset(void);
 void mcd_maps_changed(void);
 void mcd_audio(int16_t *out, int samples);

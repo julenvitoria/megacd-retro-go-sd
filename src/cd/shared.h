@@ -31,6 +31,10 @@ FILE *mcd_stream_open(const char *fname);
 
 #include "m68k.h"
 
+/* SUB-CPU /DTACK wait (mcd.c) */
+void s68k_pulse_wait(unsigned int address, unsigned int write_access);
+void s68k_clear_wait(void);
+
 #include "macros.h"
 
 #define int8  signed char

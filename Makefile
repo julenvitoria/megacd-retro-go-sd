@@ -1,52 +1,137 @@
-# Mega-CD probe for the Game & Watch (Retro-Go SD homebrew)
+# Mega-CD — Sega Mega-CD / Sega CD core for Retro-Go SD.
 #
-#   make            — build + pack McdProbe.bin  (-> /homebrews/ on the SD)
-#   make host       — host/bench_host: the 68000 benchmark on a PC
+#   make            — build + pack → megacd.bin  (SD: /cores/)
+#   make host       — host/mcd_host, the same emulator on a PC (host/Makefile.mcd)
+#
+# Discs: /roms/megacd/*.cue (+ their .bin) or .iso. BIOS: /bios/megacd/
+# bios_CD_U.bin, bios_CD_E.bin, bios_CD_J.bin.
+#
+# Mega Drive: Gwenesis (src/gwenesis, submodule, branch megacd). CD hardware:
+# Genesis Plus GX's (src/cd, see its README). Both 68000s: Musashi (src/m68k)
+# shared by the two CPUs, and the Thumb-2 core (src/cpu68k + tools/gen68k.py).
+# The code runs from external flash (XIP): ld/megacd_core.ld, src/xip_boot.c,
+# tools/xip_pack.py. The old feasibility probe: make -f Makefile.probe.
 
-PROJECT_KIND ?= homebrew
+PROJECT_KIND ?= core
 
-CORE_NAME  := mcdprobe
-CORE_ENTRY := app_main
+CORE_NAME  := megacd
+CORE_ENTRY := app_main_megacd
+ROM_DIRNAME := megacd
+BUILD_ID   := 0x4D434431                 # "MCD1": tells this core's .bin apart in /cores
+
+G := src/gwenesis/src
+
+#######################################
+# 68000: Musashi + the Thumb-2 core, one jump table in flash
+#######################################
+M68K_DIR := src/m68k
+GEN_DIR  := build/gen
+CPU68K_CC := $(if $(GCC_PATH),$(GCC_PATH)/)arm-none-eabi-gcc
+CPU68K_DEFS := -DLSB_FIRST -DTARGET_GNW -DCPU68K -DCPU68K_MULTI -DCPU68K_CONST_JT -DGWENESIS_MCD
+CPU68K_GEN := $(shell mkdir -p $(GEN_DIR)/new && \
+  python3 tools/gen68k.py $(GEN_DIR)/new $(M68K_DIR) >/dev/null && \
+  src/cpu68k/gen_offsets.sh $(CPU68K_CC) -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 \
+    -O2 $(CPU68K_DEFS) -I$(M68K_DIR) > $(GEN_DIR)/new/cpu68k_offsets.h && \
+  for f in $(GEN_DIR)/new/*; do cmp -s $$f $(GEN_DIR)/$$(basename $$f) || cp $$f $(GEN_DIR)/; done && echo ok)
+ifneq ($(CPU68K_GEN),ok)
+$(error cpu68k: generating the core failed)
+endif
+CORE_ASM_SOURCES := $(GEN_DIR)/cpu68k_gen.S
+CORE_ASFLAGS := -I$(GEN_DIR)
 
 CORE_C_SOURCES := \
-src/main.c \
-src/bench68k.c \
-src/m68k/m68kcpu.c \
-src/asm68k.c
+$(M68K_DIR)/m68kcpu.c \
+src/cpu68k/cpu68k.c \
+$(G)/cpus/Z80/Z80.c \
+$(G)/sound/z80inst.c \
+$(G)/sound/ym2612.c \
+$(G)/sound/gwenesis_sn76489.c \
+$(G)/bus/gwenesis_bus.c \
+$(G)/bus/gwenesis_sram.c \
+$(G)/bus/gwenesis_eeprom.c \
+$(G)/io/gwenesis_io.c \
+$(G)/vdp/gwenesis_vdp_mem.c \
+$(G)/vdp/gwenesis_vdp_gfx.c \
+$(G)/savestate/gwenesis_savestate.c \
+src/cd/blip_buf.c \
+src/cd/cd_cart.c \
+src/cd/cdc.c \
+src/cd/cdd.c \
+src/cd/gfx.c \
+src/cd/mcd.c \
+src/cd/mcd_main.c \
+src/cd/pcm.c \
+src/cd/scd.c \
+src/main_megacd.c \
+src/xip_boot.c \
+src/md_i18n.c
 
-CORE_ASM_SOURCES := src/m68k_asm.S src/m68k_asm_itcm.S
-CORE_LDSCRIPT := probe.ld
-
-CORE_C_INCLUDES := -Isrc -Isrc/m68k
-OPT := -O2
+CORE_C_INCLUDES := \
+-I$(M68K_DIR) \
+-Isrc/cpu68k -I$(GEN_DIR) \
+-I$(G)/cpus/Z80 \
+-I$(G)/sound \
+-I$(G)/bus \
+-I$(G)/vdp \
+-I$(G)/io \
+-I$(G)/savestate \
+-Isrc/cd \
+-Isrc
 
 GNW_CORE_SDK ?= sdk
 BUILD_DIR ?= build/$(PROJECT_KIND)
+OPT := -O2
 
-ifeq ($(PROJECT_KIND),homebrew)
-CORE_C_DEFS := -DPROJECT_KIND_HOMEBREW=1 -DLSB_FIRST -DTABLES_FULL -DTARGET_GNW
-PACKED_BIN := McdProbe.bin
-HB_NAME    := Mega-CD probe
-else
-$(error the probe is a homebrew: PROJECT_KIND must be 'homebrew')
-endif
+CORE_C_DEFS := \
+-DTABLES_FULL \
+-DPROJECT_KIND_CORE=1 \
+-DCOVERFLOW=1 \
+-DCHEAT_CODES=1 \
+-DMAX_CHEAT_CODES=13 \
+-DGWENESIS_LUT8 \
+-DMCD_FATFS \
+-DGW_MCD_ALLOC \
+-DBLIP_MONO \
+-DYM2612_CONST_TABLES \
+-DBUS_DISABLE_LOGGING=1 \
+-DMCD_BUILD_ID=$(BUILD_ID) \
+$(CPU68K_DEFS)
+
+CORE_LDSCRIPT := ld/megacd_core.ld
+# ym2612.c builds its tables with sin()/log(); xip_pack.py reads the relocations
+CORE_LDLIBS := -lm -Wl,--emit-relocs
+
+PACKED_BIN  := $(CORE_NAME).bin
+PAD_LOGO    := src/assets/pad.png
+HEADER_LOGO := src/assets/header.png
 
 include $(GNW_CORE_SDK)/Makefile
 
-PACK_HOMEBREW := $(GNW_CORE_SDK)/tools/pack_homebrew.py
-CORE_VERSION ?= v0.0.1
+PACK_CORE := $(GNW_CORE_SDK)/tools/pack_core.py
+CORE_VERSION ?= $(shell git describe --tags --dirty 2>/dev/null || echo NOTAG)
 
 .PHONY: pack host
-pack: $(TARGET_BIN)
-	$(V)$(ECHO) [ PACK GWHB ] $(PACKED_BIN)
-	$(V)python3 $(PACK_HOMEBREW) \
-		--nm $(if $(GCC_PATH),$(GCC_PATH)/)arm-none-eabi-nm \
+pack: $(TARGET_BIN) $(PAD_LOGO) $(HEADER_LOGO) tools/xip_pack.py
+	$(V)$(ECHO) [ PACK CORE ] $(PACKED_BIN) version=$(CORE_VERSION)
+	$(V)python3 $(PACK_CORE) \
 		--elf $(TARGET_ELF) --bin $(TARGET_BIN) \
-		--name "$(HB_NAME)" --version "$(CORE_VERSION)" \
-		--out $(PACKED_BIN)
+		--system-name "Sega Mega-CD" --dirname $(ROM_DIRNAME) \
+		--extensions "cue iso" \
+		--core-name "Mega-CD" \
+		--version "$(CORE_VERSION)" \
+		--pad-logo $(PAD_LOGO) \
+		--header-logo $(HEADER_LOGO) \
+		--logo-invert \
+		--nm $(if $(GCC_PATH),$(GCC_PATH)/)arm-none-eabi-nm \
+		--objcopy $(if $(GCC_PATH),$(GCC_PATH)/)arm-none-eabi-objcopy \
+		--out $(BUILD_DIR)/packed.bin
+	$(V)python3 tools/xip_pack.py --elf $(TARGET_ELF) --core $(BUILD_DIR)/packed.bin \
+		--build-id $(BUILD_ID) --out $(PACKED_BIN)
 
 all: pack
 
 host:
-	gcc -O2 -DLSB_FIRST -DTABLES_FULL -DTARGET_GNW -Isrc -Isrc/m68k -w \
-		src/bench68k.c src/m68k/m68kcpu.c host/bench_host.c -o host/bench_host
+	$(MAKE) -C host -f Makefile.mcd
+
+clean::
+	$(V)rm -f $(PACKED_BIN)

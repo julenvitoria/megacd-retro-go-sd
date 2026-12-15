@@ -51,13 +51,15 @@ void pcm_init(double clock, int samplerate)
 void pcm_reset(void)
 {
   /* reset chip & clear external RAM (GW_MCD: the RAM is not in the struct) */
-  uint8 *ram = pcm.ram;
+  uint8 *ram[16];
+  memcpy(ram, pcm.ram, sizeof ram);
   memset(&pcm, 0, sizeof(pcm_t));
-  pcm.ram = ram;
-  memset(pcm.ram, 0, 0x10000);
+  memcpy(pcm.ram, ram, sizeof ram);
+  for (int b = 0; b < 16; b++) memset(pcm.ram[b], 0, 0x1000);
 
   /* reset default bank */
-  pcm.bank = pcm.ram;
+  pcm.bank = pcm.ram[0];
+  pcm.bank_n = 0;
 
   /* reset channels stereo panning */
   pcm.chan[0].pan = 0xff;
@@ -81,7 +83,7 @@ int pcm_context_save(uint8 *state)
   uint8 tmp8;
   int bufferptr = 0;
 
-  tmp8 = (pcm.bank - pcm.ram) >> 12;
+  tmp8 = pcm.bank_n;
 
   save_param(pcm.chan, sizeof(pcm.chan));
   save_param(pcm.out, sizeof(pcm.out));
@@ -89,7 +91,7 @@ int pcm_context_save(uint8 *state)
   save_param(&pcm.enabled, sizeof(pcm.enabled));
   save_param(&pcm.status, sizeof(pcm.status));
   save_param(&pcm.index, sizeof(pcm.index));
-  save_param(pcm.ram, 0x10000);
+  for (int b = 0; b < 16; b++) { save_param(pcm.ram[b], 0x1000); }
 
   return bufferptr;
 }
@@ -103,13 +105,14 @@ int pcm_context_load(uint8 *state)
   load_param(pcm.out, sizeof(pcm.out));
 
   load_param(&tmp8, 1);
-  pcm.bank = &pcm.ram[(tmp8 & 0x0f) << 12];
+  pcm.bank_n = tmp8 & 0x0f;
+  pcm.bank = pcm.ram[pcm.bank_n];
 
   load_param(&pcm.enabled, sizeof(pcm.enabled));
   load_param(&pcm.status, sizeof(pcm.status));
   load_param(&pcm.index, sizeof(pcm.index));
   pcm.index &= 7;
-  load_param(pcm.ram, 0x10000);
+  for (int b = 0; b < 16; b++) { load_param(pcm.ram[b], 0x1000); }
 
   return bufferptr;
 }
@@ -142,7 +145,7 @@ void pcm_run(unsigned int length)
         if (pcm.status & (1 << j))
         {
           /* read from current WAVE RAM address */
-          short data = pcm.ram[(pcm.chan[j].addr >> 11) & 0xffff];
+          short data = PCM_RAM((pcm.chan[j].addr >> 11) & 0xffff);
 
           /* loop data ? */
           if (data == 0xff)
@@ -151,7 +154,7 @@ void pcm_run(unsigned int length)
             pcm.chan[j].addr = pcm.chan[j].ls.w << 11;
 
             /* read again from WAVE RAM address */
-            data = pcm.ram[pcm.chan[j].ls.w];
+            data = PCM_RAM(pcm.chan[j].ls.w);
           }
           else
           {
@@ -325,7 +328,8 @@ void pcm_write(unsigned int address, unsigned char data, unsigned int cycles)
       else
       {
         /* external RAM bank selection (16 x 4K) */
-        pcm.bank = &pcm.ram[(data & 0x0f) << 12];
+        pcm.bank_n = data & 0x0f;
+        pcm.bank = pcm.ram[pcm.bank_n];
       }
 
       /* update PCM chip status (bit 7) */

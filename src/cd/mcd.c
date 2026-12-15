@@ -15,9 +15,18 @@
 #include "cpu68k.h"
 #endif
 
-cd_hw_t scd_hw;
+#ifdef GW_MCD_ALLOC
+cd_hw_t *scd_hw;                           /* from the platform's allocator (zeroed) */
+void *mcd_alloc(size_t size);
+#define MCD_HW_ALLOC() do { if (!scd_hw) scd_hw = mcd_alloc(sizeof(cd_hw_t)); } while (0)
+#else
+#define MCD_HW_ALLOC() do { } while (0)
+static cd_hw_t scd_hw_static;
+cd_hw_t *scd_hw = &scd_hw_static;
+#endif
 mcd_config_t config = { 1, 100, 100 };     /* cd_latency, cdda_volume, pcm_volume */
 t_snd snd;
+int mcd_blip_rem[4];
 t_zbank_memory_map zbank_memory_map[256];
 unsigned int mcd_master_clock = MCLOCK_NTSC;
 
@@ -54,12 +63,14 @@ void mcd_init(const mcd_mem_t *mem, int pal, int samplerate)
   mcd_master_clock = pal ? MCLOCK_PAL : MCLOCK_NTSC;
   mcd_rate = samplerate;
 
+  MCD_HW_ALLOC();
+
   /* the big memories (mcd.h) */
   scd.bootrom = (uint8 *)mem->bios;
   scd.prg_ram = mem->prg_ram;
   scd.wram[0] = mem->wram[0];
   scd.wram[1] = mem->wram[1];
-  scd.pcm_hw.ram = mem->pcm_ram;
+  for (int b = 0; b < 16; b++) scd.pcm_hw.ram[b] = mem->pcm_ram[b];
 
   /* SUB-CPU: same code as the main CPU, its own context and maps */
 #ifdef CPU68K
@@ -72,8 +83,9 @@ void mcd_init(const mcd_mem_t *mem, int pal, int samplerate)
   scd_init();
 
   /* PCM and CD-DA output, resampled to the YM2612's rate (GPGX system.c) */
-  if (!snd.blips[1]) snd.blips[1] = blip_new(samplerate / 10);
-  if (!snd.blips[2]) snd.blips[2] = blip_new(samplerate / 10);
+  /* (50 ms: a frame is 17-20 ms) */
+  if (!snd.blips[1]) snd.blips[1] = blip_new(samplerate / 20);
+  if (!snd.blips[2]) snd.blips[2] = blip_new(samplerate / 20);
   pcm_init((double)SCD_CLOCK, samplerate);
   cdd_init(samplerate);
   mcd_bram_check();
@@ -102,9 +114,29 @@ void mcd_bram_check(void)
 
 unsigned char *mcd_bram(void) { return scd.bram; }   /* 8 KB, to load or save */
 
+static char header[0x800];
+
+/* The disc's region, from its security code (Genesis Plus GX get_region()):
+ * 'E' Europe, 'J' Japan, 'U' the rest. Valid after mcd_load_cd(). */
+int mcd_disc_region(void)
+{
+  switch ((unsigned char)header[0x20b])
+  {
+    case 0x64: return 'E';
+    case 0xa1: return 'J';
+    default:   return 'U';
+  }
+}
+
+/* the CD hardware's state (~31 KB): allocated now, before anything else */
+void mcd_alloc_state(void)
+{
+  MCD_HW_ALLOC();
+}
+
 int mcd_load_cd(const char *path)
 {
-  static char header[0x800];
+  MCD_HW_ALLOC();
   int r = cdd_load((char *)path, header);
   if (getenv("MCD_TRACE"))
     fprintf(stderr, "cdd_load %d: loaded %d, %d tracks, end %d, sector %d\n", r, cdd.loaded,
@@ -149,7 +181,7 @@ void mcd_frame_end(void)
 /* ---- audio ---- */
 void mcd_audio(int16_t *out, int samples)
 {
-  static int16_t buf[2 * 2048];
+  static int16_t buf[2048];
   if (samples > 2048) samples = 2048;
 
   pcm_update(samples);
@@ -160,7 +192,7 @@ void mcd_audio(int16_t *out, int samples)
     int n = blip_read_samples(snd.blips[b], buf, samples);
     for (int i = 0; i < n; i++)
     {
-      int32_t s = out[i] + ((buf[2 * i] + buf[2 * i + 1]) >> 1);
+      int32_t s = out[i] + buf[i];   /* (mono: mcd_blip.h) */
       out[i] = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
     }
   }
@@ -197,5 +229,11 @@ FILE *mcd_stream_open(const char *fname)
   }
   closedir(d);
   return f;
+}
+#else
+/* the console: FatFs ignores case */
+FILE *mcd_stream_open(const char *fname)
+{
+  return fopen(fname, "rb");
 }
 #endif
