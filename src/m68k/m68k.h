@@ -403,6 +403,9 @@ typedef struct
   /* cpu68k: this CPU's bank maps, uintptr_t [3][256] (read, write, fetch). */
   void *asm_maps;
   uint irq_latency;     /* per CPU (was a static in m68kcpu.c) */
+#ifdef GWENESIS_MCD
+  uint refresh_cycles;  /* main 68000: next DRAM refresh delay (Genesis Plus GX) */
+#endif
 } m68ki_cpu_core;
 
 /* CPU cores. m68k is the (main) 68000. With CPU68K_MULTI (Mega-CD: main and

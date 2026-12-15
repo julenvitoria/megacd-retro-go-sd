@@ -4,6 +4,9 @@
 
 extern int vdp_68k_irq_ack(int int_level);
 
+#ifdef GWENESIS_MCD
+extern int mcd_refresh_on;
+#endif
 #ifdef CPU68K_MULTI
 #define m68ki_cpu (*m68k_cur)
 #else
@@ -357,8 +360,20 @@ void m68k_run(unsigned int cycles)
 #endif
 
     /* Decode next instruction */
+#ifdef MCD_PCTRACE
+    { extern unsigned mcd_pctrace[2][256], mcd_pctrace_n[2]; int c_ = m68k_cur != &m68k;
+      mcd_pctrace[c_][mcd_pctrace_n[c_]++ & 255] = REG_PC; }
+#endif
     REG_IR = m68ki_read_imm_16();
 
+#ifdef GWENESIS_MCD
+    /* 68K bus access refresh delay (Mega Drive / Genesis specific, main CPU only) */
+    if (m68k_cur == &m68k && m68ki_cpu.cycles >= m68ki_cpu.refresh_cycles && mcd_refresh_on)
+    {
+      m68ki_cpu.refresh_cycles = m68ki_cpu.cycles + (128*7);
+      m68ki_cpu.cycles += (2*7);
+    }
+#endif
 //    printf("PC=%x IR=%x CYCLES=%d \n",m68ki_cpu.pc,REG_IR,CYC_INSTRUCTION[REG_IR]);
 
     /* Execute instruction */
@@ -571,6 +586,11 @@ void cpu68k_fallback(unsigned int op, unsigned int idx)
 #undef gwenesis_m68k_load_state
 
 m68ki_cpu_core s68k;
+#ifdef GWENESIS_MCD
+int mcd_refresh_on = 1;
+/* cycles of the main CPU's current instruction (counted after it runs) */
+int m68k_main_cycles(void) { return CYC_INSTRUCTION[m68k.ir]; }
+#endif
 
 unsigned int m68k_get_reg(m68k_register_t reg)
 {

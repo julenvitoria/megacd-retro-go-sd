@@ -116,7 +116,11 @@ extern mcd_config_t config;
   bufferptr+= size;
 
 /* ---- logging ---- */
+#ifdef LOG_SCD
+void error(char *fmt, ...);
+#else
 #define error(...) ((void)0)
+#endif
 
 
 

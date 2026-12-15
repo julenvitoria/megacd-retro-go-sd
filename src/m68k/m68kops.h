@@ -1869,6 +1869,11 @@ static void m68k_op_addq_8_d(void)
   FLAG_Z = MASK_OUT_ABOVE_8(res);
 
   *r_dst = MASK_OUT_BELOW_8(*r_dst) | FLAG_Z;
+
+#ifdef GWENESIS_MCD
+  /* reset idle loop detection (Genesis Plus GX: a tight counter-incrementing loop is not a poll loop) */
+  m68ki_cpu.poll.detected = 0;
+#endif
 }
 
 
@@ -2029,6 +2034,11 @@ static void m68k_op_addq_16_d(void)
   FLAG_Z = MASK_OUT_ABOVE_16(res);
 
   *r_dst = MASK_OUT_BELOW_16(*r_dst) | FLAG_Z;
+
+#ifdef GWENESIS_MCD
+  /* reset idle loop detection (Genesis Plus GX: a tight counter-incrementing loop is not a poll loop) */
+  m68ki_cpu.poll.detected = 0;
+#endif
 }
 
 
@@ -2165,6 +2175,11 @@ static void m68k_op_addq_32_d(void)
   FLAG_Z = MASK_OUT_ABOVE_32(res);
 
   *r_dst = FLAG_Z;
+
+#ifdef GWENESIS_MCD
+  /* reset idle loop detection (Genesis Plus GX: a tight counter-incrementing loop is not a poll loop) */
+  m68ki_cpu.poll.detected = 0;
+#endif
 }
 
 

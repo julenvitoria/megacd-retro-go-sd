@@ -9,6 +9,19 @@
  * press a pad button for 6 frames ("120 start 300 a"). Uses Musashi (the
  * same C 68000 the console falls back to), built with CPU68K_MULTI so the
  * sub 68000 can share it.
+ *
+ * Environment (debugging; compare with host/lr_host running Genesis Plus GX):
+ *   PPM_EVERY=n            write a frame every n frames (default 30)
+ *   MCD_FRAMES=1           "FRAME n" on stderr before each frame
+ *   MCD_TRACE=1            CPU state and VDP registers every 30 frames
+ *   MCD_PCF=1              main/sub PC after each frame
+ *   MCD_FHASH=1            word RAM fingerprint after each frame
+ *   MCD_WDUMP=f MCD_WDUMP_AT=n   word RAM + PRG-RAM + work RAM after frame n
+ *   MCD_DUMP=n             OUTDIR/vram.bin after frame n (same layout as lr_host)
+ *   MCD_INJECT=f MCD_INJECT_AT=n render an lr_host VDP dump with our renderer
+ *   MCD_NOREFRESH=1        no 68000 bus refresh delay on the main CPU
+ * Build flags: -DLOG_SCD (CD register writes, INT acks), -DMCD_WATCH=offset
+ * (who changes a word RAM long), -DMCD_PCTRACE (last PCs of both CPUs).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,8 +80,22 @@ static void run_cpus_to(unsigned target) {
     z80_run((int)target);
 }
 /* to the end of a line: with the Mega-CD, both 68000s */
+#ifdef MCD_WATCH
+int mcd_watch_frame;
+#endif
 static void run_line_to(unsigned target) {
+#ifdef MCD_WATCH
+    extern unsigned char *mcd_word_ram_2m(void);
+    static uint32_t prev; uint32_t *w = (uint32_t *)(mcd_word_ram_2m() + MCD_WATCH);
     if (mcd) mcd_line(target); else m68k_run((int)target);
+    if (*w != prev) {
+        fprintf(stderr, "WATCH f%d line %d: %08x -> %08x main pc=%06x sub pc=%06x\n", mcd_watch_frame, scan_line, prev, *w,
+                m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC));
+        prev = *w;
+    }
+#else
+    if (mcd) mcd_line(target); else m68k_run((int)target);
+#endif
     z80_run((int)target);
 }
 
@@ -126,6 +153,9 @@ static void run_frame(void) {
     gwenesis_SN76489_run(system_clock);
     ym2612_run(system_clock);
     m68k.cycles -= system_clock;
+#ifdef GWENESIS_MCD
+    m68k.refresh_cycles -= system_clock;
+#endif
     if (mcd) mcd_frame_end();
 }
 
@@ -215,7 +245,15 @@ int main(int argc, char **argv) {
     char path[1024];
     snprintf(path, sizeof path, "%s/audio.wav", argv[2]);
     wav_open(path, mode_pal ? GWENESIS_AUDIO_FREQ_PAL : GWENESIS_AUDIO_FREQ_NTSC);
+    int ppm_every = getenv("PPM_EVERY") ? atoi(getenv("PPM_EVERY")) : 30;
+#ifdef GWENESIS_MCD
+    { extern int mcd_refresh_on; if (getenv("MCD_NOREFRESH")) mcd_refresh_on = 0; }
+#endif
     for (int fr = 0; fr < frames; fr++) {
+        if (getenv("MCD_FRAMES")) fprintf(stderr, "FRAME %d\n", fr);
+#ifdef MCD_WATCH
+        mcd_watch_frame = fr;
+#endif
         unsigned char pad = 0xff;
         for (int i = 0; i < npress; i++)
             if (fr >= press_at[i] && fr < press_at[i] + 6) pad &= ~(1 << press_bit[i]);
@@ -228,6 +266,20 @@ int main(int argc, char **argv) {
             mix[i] = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
         }
         if (mcd) mcd_audio(mix, len);
+        if (mcd && getenv("MCD_PCF"))
+            fprintf(stderr, "PCF main=%06x sub=%06x a0=%x d0=%x\n", m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC),
+                    s68k_get_reg(M68K_REG_A0), s68k_get_reg(M68K_REG_D0));
+        if (mcd && getenv("MCD_FHASH")) {
+            extern unsigned char *mcd_word_ram_2m(void);
+            const unsigned char *w = mcd_word_ram_2m(); uint32_t h = 2166136261u;
+            for (int i = 0; i < 0x40000; i++) h = (h ^ w[i]) * 16777619u;
+            fprintf(stderr, "FHASH wr=%08x\n", h);
+            if (getenv("MCD_WDUMP") && fr + 1 == atoi(getenv("MCD_WDUMP_AT"))) {
+                extern unsigned char *mcd_prg_ram(void);
+                FILE *o = fopen(getenv("MCD_WDUMP"), "wb");
+                fwrite(w, 1, 0x40000, o); fwrite(mcd_prg_ram(), 1, 0x80000, o); fwrite(M68K_RAM, 1, 0x10000, o); fclose(o);
+            }
+        }
         if (wav) { fwrite(mix, 2, len, wav); wav_samples += len; }
         if (mcd && getenv("MCD_TRACE") && fr % 30 == 29)
             fprintf(stderr, "f%d main pc=%06x st=%x sr=%04x | sub pc=%06x st=%x cyc=%u\n", fr + 1,
@@ -240,8 +292,44 @@ int main(int argc, char **argv) {
             fprintf(stderr, "   sub sr=%04x int_level=%x code:", s68k_get_reg(M68K_REG_SR), s68k.int_level);
             for (int i = -4; i < 12; i += 2) fprintf(stderr, " %04x", *(uint16_t *)(p + ((pc + i) & 0x7fffe)));
             fprintf(stderr, "\n");
+            fprintf(stderr, "   vdp:");
+            for (int i = 0; i < 24; i++) fprintf(stderr, " %02x", gwenesis_vdp_regs[i]);
+            fprintf(stderr, "\n");
         }
-        if (fr % 30 == 29) {
+        if (getenv("MCD_DUMP") && fr + 1 == atoi(getenv("MCD_DUMP"))) {
+            extern unsigned char *VRAM;
+            extern unsigned short CRAM[], VSRAM[];
+            snprintf(path, sizeof path, "%s/vram.bin", argv[2]);
+            FILE *o = fopen(path, "wb"); fwrite(VRAM, 1, 0x10000, o); fwrite(CRAM, 2, 64, o); fwrite(VSRAM, 2, 40, o); fclose(o);
+        }
+        if (getenv("MCD_INJECT") && fr + 1 == atoi(getenv("MCD_INJECT_AT"))) {
+            /* Debug: render another emulator's VDP state (lr_host LR_DUMP file)
+             * with our renderer, to separate rendering from emulation. */
+            extern unsigned short CRAM[], VSRAM[], CRAM565[];
+            extern unsigned char *VRAM, SAT_CACHE[];
+            FILE *in = fopen(getenv("MCD_INJECT"), "rb");
+            static unsigned char d[0x10000 + 128 + 80 + 32];
+            fread(d, 1, sizeof d, in); fclose(in);
+            for (int i = 0; i < 64; i++) {
+                unsigned v = d[0x10000 + 2 * i] | d[0x10000 + 2 * i + 1] << 8;
+                CRAM[i] = v;
+                unsigned px = ((v & 0xe00) >> 7) | ((v & 0x0e0) << 3) | ((v & 0x00e) << 12);
+                CRAM565[i] = CRAM565[0x40 + i] = CRAM565[0x80 + i] = CRAM565[0xC0 + i] = px;
+            }
+            for (int i = 0; i < 40; i++) VSRAM[i] = d[0x10080 + 2 * i] | d[0x10080 + 2 * i + 1] << 8;
+            for (int i = 0; i < 24; i++) gwenesis_vdp_regs[i] = d[0x100d0 + i];
+            memcpy(VRAM, d, 0x10000);
+            for (unsigned i = 0; i < REG5_SAT_SIZE; i++) SAT_CACHE[i] = VRAM[(REG5_SAT_ADDRESS + i) & 0xffff];
+            screen_width = REG12_MODE_H40 ? 320 : 256;
+            gwenesis_vdp_render_config();
+            for (int line = 0; line < screen_height; line++) {
+                gwenesis_vdp_latch_line_scroll(line);
+                gwenesis_vdp_render_line(line);
+            }
+            snprintf(path, sizeof path, "%s/inject.ppm", argv[2]);
+            write_ppm(path);
+        }
+        if ((fr + 1) % ppm_every == 0) {
             snprintf(path, sizeof path, "%s/f%05d.ppm", argv[2], fr + 1);
             write_ppm(path);
         }
@@ -249,3 +337,33 @@ int main(int argc, char **argv) {
     wav_close();
     return 0;
 }
+
+#ifdef MCD_PCTRACE
+unsigned mcd_pctrace[2][256], mcd_pctrace_n[2];
+#endif
+
+#ifdef LOG_SCD
+#include <stdarg.h>
+/* Same filter as the local GPGX debug build: CD register writes and INT acks. */
+void error(char *fmt, ...)
+{
+  va_list ap;
+  if (!strstr(fmt, "write") && !strstr(fmt, "INT ack")) return;
+  char buffer[256];
+  va_start(ap, fmt);
+  vsnprintf(buffer, sizeof buffer, fmt, ap);
+  va_end(ap);
+  fputs(buffer, stderr);
+  if (strstr(buffer, "register A12003") || strstr(buffer, "register FF8003")) {
+    /* word RAM / PRG-RAM fingerprints at each swap (same as the GPGX debug build) */
+    extern unsigned char *mcd_prg_ram(void);
+    extern unsigned char *mcd_word_ram_2m(void);
+    const unsigned char *w = mcd_word_ram_2m(), *p = mcd_prg_ram();
+    uint32_t h = 2166136261u, g = 2166136261u;
+    for (int i = 0; i < 0x40000; i++) h = (h ^ w[i]) * 16777619u;
+    for (int i = 0; i < 0x80000; i++) g = (g ^ p[i]) * 16777619u;
+    fprintf(stderr, "HASH wr=%08x prg=%08x\n", h, g);
+  }
+}
+#endif
+

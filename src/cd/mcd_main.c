@@ -47,7 +47,8 @@
 
 #define SYSTEM_MCD 1
 #define system_hw SYSTEM_MCD
-#define m68k_cycles() 0   /* GW_MCD: the current instruction's cycles (not tracked) */
+extern int m68k_main_cycles(void);
+#define m68k_cycles() m68k_main_cycles()   /* GW_MCD: the main CPU instruction being run */
 
 unsigned int m68k_read_bus_8(unsigned int address)
 {

@@ -163,6 +163,7 @@ void mcd_audio(int16_t *out, int samples)
 }
 
 unsigned char *mcd_prg_ram(void) { return scd.prg_ram; }   /* debugging */
+unsigned char *mcd_word_ram_2m(void) { return scd.word_ram_2M; }   /* debugging */
 
 /* ---- CD image files on the PC (the console's FatFs ignores case anyway) ---- */
 #ifndef MCD_FATFS

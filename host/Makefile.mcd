@@ -15,5 +15,8 @@ SRC = mcd_host.c $(M68)/m68kcpu.c $(G)/cpus/Z80/Z80.c $(G)/sound/z80inst.c $(G)/
 mcd_host: $(SRC) $(wildcard $(G)/*/*.h ../src/cd/*.h ../src/m68k/*.h) Makefile.mcd
 	$(CC) $(CFLAGS) $(DEFS) $(INC) $(SRC) -lm -o $@
 
+lr_host: lr_host.c
+	$(CC) -O2 -g -o $@ lr_host.c -ldl
+
 clean:
-	rm -f mcd_host
+	rm -f mcd_host lr_host

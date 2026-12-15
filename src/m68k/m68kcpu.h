@@ -280,6 +280,10 @@ extern unsigned int cpu68k_cur_cyc;
   #else
     #define m68ki_tas_callback() CALLBACK_TAS_INSTR()
   #endif
+#elif defined(CPU68K_MULTI)
+  /* Mega-CD: TAS writes back on the sub 68000, not on the main one (the Mega
+   * Drive bus drops the write; Genesis Plus GX s68kconf.h / m68kconf.h) */
+  #define m68ki_tas_callback() (m68k_cur != &m68k)
 #else
   #define m68ki_tas_callback() 0
 #endif /* M68K_TAS_HAS_CALLBACK */
