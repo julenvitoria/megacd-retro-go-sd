@@ -477,7 +477,10 @@ def gen_bcc(g):
             h.e(taken + ':', 'sxtb r3, r0', 'add r5, r5, r3')
             h.cycles(10)
             h.dispatch(check=True)
-        g.assign(h, [0x6000 | (c << 8) | d for d in range(1, 255)], 'bcc')
+        idle = cond in ('ne', 'eq')
+        g.assign(h, [0x6000 | (c << 8) | d for d in range(1, 255) if not (idle and d == 0xFA)], 'bcc')
+        if idle:
+            gen_bcc_idle(g, c, cond)
         # .w
         h = g.new('b%s_w' % cond)
         taken = h.lab()
@@ -494,6 +497,33 @@ def gen_bcc(g):
             h.cycles(10)
             h.dispatch(check=True)
         g.assign(h, [0x6000 | (c << 8)], 'bcc')
+
+
+def gen_bcc_idle(g, c, cond):
+    """B<ne|eq>.S *-4 after TST.B/.W (xxx).W: the main CPU waiting for an
+    interrupt handler to change a byte of its RAM (Sonic's wait for VBlank,
+    and most games'). Taken, it ends the run: the CPU would only loop until
+    the next interrupt, which comes at a run boundary anyway. Not for the
+    SUB-CPU (its $FFFF8xxx are the gate array registers, which the main CPU
+    writes)."""
+    h = g.new('b%s_s_idle' % cond)
+    taken = h.lab()
+    no = h.lab()
+    branch_if(h, cond, taken)
+    h.cycles(8)
+    h.dispatch()
+    h.e(taken + ':', 'sub r5, r5, #6')      # back to the TST
+    h.cycles(10)
+    h.e('#ifdef CPU68K_IDLE_SKIP',
+        'mrs r12, apsr',
+        'ldrh r1, [r5]', 'bic r1, r1, #0x40', 'movw r2, #0x4A38', 'cmp r1, r2', 'bne ' + no,
+        'ldrsh r1, [r5, #2]', 'cmp r1, #0', 'bge ' + no,          # (xxx).W in $FFFF8000-$FFFFFFFF
+        'ldr r1, =m68k + OFF_DAR_ABS', 'cmp r4, r1', 'bne ' + no,
+        'mov r6, #-1',                        # the rest of the run
+        no + ':', 'msr APSR_nzcvq, r12',
+        '#endif')
+    h.dispatch(check=True)
+    g.assign(h, [0x6000 | (c << 8) | 0xFA], 'bcc')
 
 
 def gen_lea(g):
