@@ -16,7 +16,21 @@
 #include <string.h>
 #include <math.h>
 
+/* ---- CD image access (GPGX macros.h): stdio on the PC, FatFs on the console ---- */
+#ifndef cdStream   /* (before m68k.h's macros.h, which has the stdio default) */
+#define cdStream            FILE
+/* (a .cue names its files as on the disc's FAT: on the PC, matched ignoring case) */
+FILE *mcd_stream_open(const char *fname);
+#define cdStreamOpen(fname) mcd_stream_open(fname)
+#define cdStreamClose       fclose
+#define cdStreamRead        fread
+#define cdStreamSeek        fseek
+#define cdStreamTell        ftell
+#define cdStreamGets        fgets
+#endif
+
 #include "m68k.h"
+
 #include "macros.h"
 
 #define int8  signed char
@@ -104,16 +118,6 @@ extern mcd_config_t config;
 /* ---- logging ---- */
 #define error(...) ((void)0)
 
-/* ---- CD image access (GPGX macros.h): stdio on the PC, FatFs on the console ---- */
-#ifndef cdStream
-#define cdStream            FILE
-#define cdStreamOpen(fname) fopen(fname, "rb")
-#define cdStreamClose       fclose
-#define cdStreamRead        fread
-#define cdStreamSeek        fseek
-#define cdStreamTell        ftell
-#define cdStreamGets        fgets
-#endif
 
 
 /* cdd.loaded values (GPGX loadrom.h) */

@@ -72,13 +72,40 @@ void mcd_init(const unsigned char *bios, int pal, int samplerate)
   if (!snd.blips[2]) snd.blips[2] = blip_new(samplerate / 10);
   pcm_init((double)SCD_CLOCK, samplerate);
   cdd_init(samplerate);
+  mcd_bram_check();
   mcd_maps_changed();
 }
+
+/* ---- internal backup RAM (8 KB): what the console saves ----
+ * A blank one is formatted as Genesis Plus GX's frontends do: games refuse to
+ * start on an unformatted one ("Internal RAM is not initialized"). */
+static const uint8 brm_format[0x40] =
+{
+  0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x00,0x00,0x00,0x00,0x40,
+  0x00,0x7d,0x00,0x7d,0x00,0x7d,0x00,0x7d,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,  /* sizes: 0x2000/64 - 3 */
+  0x53,0x45,0x47,0x41,0x5f,0x43,0x44,0x5f,0x52,0x4f,0x4d,0x00,0x01,0x00,0x00,0x00,
+  0x52,0x41,0x4d,0x5f,0x43,0x41,0x52,0x54,0x52,0x49,0x44,0x47,0x45,0x5f,0x5f,0x5f
+};
+
+void mcd_bram_check(void)
+{
+  if (memcmp(scd.bram + 0x2000 - 0x20, brm_format + 0x20, 0x20))
+  {
+    memset(scd.bram, 0x00, 0x200);
+    memcpy(scd.bram + 0x2000 - 0x40, brm_format, 0x40);
+  }
+}
+
+unsigned char *mcd_bram(void) { return scd.bram; }   /* 8 KB, to load or save */
 
 int mcd_load_cd(const char *path)
 {
   static char header[0x800];
-  return cdd_load((char *)path, header);
+  int r = cdd_load((char *)path, header);
+  if (getenv("MCD_TRACE"))
+    fprintf(stderr, "cdd_load %d: loaded %d, %d tracks, end %d, sector %d\n", r, cdd.loaded,
+            cdd.toc.last, cdd.toc.end, cdd.sectorSize);
+  return r;
 }
 
 void mcd_reset(void)
@@ -136,3 +163,34 @@ void mcd_audio(int16_t *out, int samples)
 }
 
 unsigned char *mcd_prg_ram(void) { return scd.prg_ram; }   /* debugging */
+
+/* ---- CD image files on the PC (the console's FatFs ignores case anyway) ---- */
+#ifndef MCD_FATFS
+#include <dirent.h>
+#include <strings.h>
+FILE *mcd_stream_open(const char *fname)
+{
+  FILE *f = fopen(fname, "rb");
+  if (f) return f;
+  /* a .cue written on Windows: "GAME.BIN" for game.bin */
+  char dir[512];
+  const char *slash = strrchr(fname, '/');
+  const char *base = slash ? slash + 1 : fname;
+  snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - fname) : 1, slash ? fname : ".");
+  DIR *d = opendir(dir);
+  if (!d) return NULL;
+  struct dirent *e;
+  while ((e = readdir(d)))
+  {
+    if (!strcasecmp(e->d_name, base))
+    {
+      char path[1024];
+      snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+      f = fopen(path, "rb");
+      break;
+    }
+  }
+  closedir(d);
+  return f;
+}
+#endif
