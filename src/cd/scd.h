@@ -67,10 +67,14 @@
 typedef struct 
 {
   cd_cart_t cartridge;        /* ROM/RAM Cartridge */
-  uint8 bootrom[0x20000];     /* 128K internal BOOT ROM */
-  uint8 prg_ram[0x80000];     /* 512K PRG-RAM */
-  uint8 word_ram[2][0x20000]; /* 2 x 128K Word RAM (1M mode) */
-  uint8 word_ram_2M[0x40000]; /* 256K Word RAM (2M mode) */
+  /* GW_MCD: the big memories are pointers, so the platform can put each one
+   * where it fits (mcd_init): */
+  uint8 *bootrom;             /* 128K internal BOOT ROM (read-only: may be in flash) */
+  uint8 *prg_ram;             /* 512K PRG-RAM */
+  uint8 *wram[2];             /* 256K Word RAM, kept once in its 2M layout: [0] = $00000-$1FFFF,
+                                 [1] = $20000-$3FFFF (two 128K blocks, anywhere). In 1M mode
+                                 bank b is every other word of it (WRAM_1M): no copy on a mode
+                                 switch, and no second 256K as Genesis Plus GX has. */
   uint8 bram[0x2000];         /* 8K Backup RAM */
   reg16_t regs[0x100];        /* 256 x 16-bit ASIC registers */
   uint32 cycles;              /* CD Master clock counter */
@@ -87,6 +91,16 @@ typedef struct
 } cd_hw_t;
 
 extern cd_hw_t scd_hw;
+
+/* GW_MCD: Word-RAM access by 2M offset (0-$3FFFF) */
+#define WRAM_P(o)     (scd.wram[((o) >> 17) & 1] + ((o) & 0x1ffff))
+#define WRAM_RB(o)    READ_BYTE(scd.wram[((o) >> 17) & 1], (o) & 0x1ffff)
+#define WRAM_WB(o,v)  WRITE_BYTE(scd.wram[((o) >> 17) & 1], (o) & 0x1ffff, v)
+#define WRAM_RW(o)    (*(uint16 *)WRAM_P(o))
+#define WRAM_WW(o,v)  (*(uint16 *)WRAM_P(o) = (v))
+/* 1M mode: byte offset o (0-$1FFFF) of bank b -> its 2M offset (word 2k+b of the 2M layout
+ * is word k of bank b: Genesis Plus GX word_ram_switch()) */
+#define WRAM_1M(b,o)  ((((o) & 0x1fffe) << 1) | ((b) << 1) | ((o) & 1))
 
 /* Function prototypes */
 extern void scd_init(void);

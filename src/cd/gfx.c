@@ -37,6 +37,39 @@
  ****************************************************************************************/
 #include "shared.h"
 
+/* GW_MCD: Word-RAM writes priority mode (was gfx.lut_prio[4][256][256], 256K) */
+static inline uint8 gfx_prio(unsigned int mode, unsigned int prev, unsigned int data)
+{
+  switch (mode)
+  {
+    case 1: /* underwrite: non-zero pixels already there stay */
+      return ((prev & 0x0f) ? (prev & 0x0f) : (data & 0x0f)) | ((prev & 0xf0) ? (prev & 0xf0) : (data & 0xf0));
+    case 2: /* overwrite: zero pixels are not written */
+      return ((data & 0x0f) ? (data & 0x0f) : (prev & 0x0f)) | ((data & 0xf0) ? (data & 0xf0) : (prev & 0xf0));
+    case 3: /* invalid */
+      return prev;
+    default: /* normal */
+      return data;
+  }
+}
+#define PRIO_MODE ((scd.regs[0x02>>1].w >> 3) & 0x03)
+
+/* GW_MCD: Cell Image -> Word-RAM offset (was gfx.lut_offset[0x8000], 64K) */
+static inline uint16 gfx_cell_offset(unsigned int i)
+{
+  uint16 offset = (i & 0x07) << 8;                                         /* cell vline (0-7) */
+  if (i < 0x4000)      /* $220000-$22FFFF corresponds to $200000-$20FFFF */
+    return offset | (((i >> 8) & 0x3f) << 2) | (((i >> 3) & 0x1f) << 11);
+  else if (i < 0x6000) /* $230000-$237FFF corresponds to $210000-$217FFF */
+    return offset | (((i >> 7) & 0x3f) << 2) | (((i >> 3) & 0x0f) << 11);
+  else if (i < 0x7000) /* $238000-$23BFFF corresponds to $218000-$21BFFF */
+    return offset | (((i >> 6) & 0x3f) << 2) | (((i >> 3) & 0x07) << 11) | 0x8000;
+  else if (i < 0x7800) /* $23C000-$23DFFF corresponds to $21C000-$21DFFF */
+    return offset | (((i >> 5) & 0x3f) << 2) | (((i >> 3) & 0x03) << 11) | 0xc000;
+  else                 /* $23E000-$23FFFF corresponds to $21E000-$21FFFF */
+    return offset | (((i >> 5) & 0x3f) << 2) | (((i >> 3) & 0x03) << 11) | 0xe000;
+}
+
 /***************************************************************/
 /*          WORD-RAM DMA interfaces (1M & 2M modes)            */
 /***************************************************************/
@@ -67,7 +100,7 @@ void word_ram_0_dma_w(unsigned int length)
     data = READ_WORD(cdc.ram, src_index);
 
     /* write 16-bit word to WORD-RAM */
-    *(uint16 *)(scd.word_ram[0] + dst_index) = data ;
+    WRAM_WW(WRAM_1M(0, dst_index), data);
 
     /* increment CDC buffer source address */
     src_index = (src_index + 2) & 0x3ffe;
@@ -103,7 +136,7 @@ void word_ram_1_dma_w(unsigned int length)
     data = READ_WORD(cdc.ram, src_index);
 
     /* write 16-bit word to WORD-RAM */
-    *(uint16 *)(scd.word_ram[1] + dst_index) = data ;
+    WRAM_WW(WRAM_1M(1, dst_index), data);
 
     /* increment CDC buffer source address */
     src_index = (src_index + 2) & 0x3ffe;
@@ -139,7 +172,7 @@ void word_ram_2M_dma_w(unsigned int length)
     data = READ_WORD(cdc.ram, src_index);
 
     /* write 16-bit word to WORD-RAM */
-    *(uint16 *)(scd.word_ram_2M + dst_index) = data ;
+    WRAM_WW(dst_index, data);
 
     /* increment CDC buffer source address */
     src_index = (src_index + 2) & 0x3ffe;
@@ -156,13 +189,13 @@ void word_ram_2M_dma_w(unsigned int length)
 
 unsigned int dot_ram_0_read16(unsigned int address)
 {
-  uint8 data = READ_BYTE(scd.word_ram[0], (address >> 1) & 0x1ffff);
+  uint8 data = WRAM_RB(WRAM_1M(0, (address >> 1) & 0x1ffff));
   return ((data & 0x0f) | ((data << 4) & 0xf00));
 }
 
 unsigned int dot_ram_1_read16(unsigned int address)
 {
-  uint8 data = READ_BYTE(scd.word_ram[1], (address >> 1) & 0x1ffff);
+  uint8 data = WRAM_RB(WRAM_1M(1, (address >> 1) & 0x1ffff));
   return ((data & 0x0f) | ((data << 4) & 0xf00));
 }
 
@@ -170,25 +203,25 @@ void dot_ram_0_write16(unsigned int address, unsigned int data)
 {
   uint8 prev;
   address = (address >> 1) & 0x1ffff;
-  prev = READ_BYTE(scd.word_ram[0], address);
+  prev = WRAM_RB(WRAM_1M(0, address));
   data = (data & 0x0f) | ((data >> 4) & 0xf0);
-  data = gfx.lut_prio[(scd.regs[0x02>>1].w >> 3) & 0x03][prev][data];
-  WRITE_BYTE(scd.word_ram[0], address, data);
+  data = gfx_prio(PRIO_MODE, prev, data);
+  WRAM_WB(WRAM_1M(0, address), data);
 }
 
 void dot_ram_1_write16(unsigned int address, unsigned int data)
 {
   uint8 prev;
   address = (address >> 1) & 0x1ffff;
-  prev = READ_BYTE(scd.word_ram[1], address);
+  prev = WRAM_RB(WRAM_1M(1, address));
   data = (data & 0x0f) | ((data >> 4) & 0xf0);
-  data = gfx.lut_prio[(scd.regs[0x02>>1].w >> 3) & 0x03][prev][data];
-  WRITE_BYTE(scd.word_ram[1], address, data);
+  data = gfx_prio(PRIO_MODE, prev, data);
+  WRAM_WB(WRAM_1M(1, address), data);
 }
 
 unsigned int dot_ram_0_read8(unsigned int address)
 {
-  uint8 data = READ_BYTE(scd.word_ram[0], (address >> 1) & 0x1ffff);
+  uint8 data = WRAM_RB(WRAM_1M(0, (address >> 1) & 0x1ffff));
 
   if (address & 1)
   {
@@ -200,7 +233,7 @@ unsigned int dot_ram_0_read8(unsigned int address)
 
 unsigned int dot_ram_1_read8(unsigned int address)
 {
-  uint8 data = READ_BYTE(scd.word_ram[1], (address >> 1) & 0x1ffff);
+  uint8 data = WRAM_RB(WRAM_1M(1, (address >> 1) & 0x1ffff));
 
   if (address & 1)
   {
@@ -212,7 +245,7 @@ unsigned int dot_ram_1_read8(unsigned int address)
 
 void dot_ram_0_write8(unsigned int address, unsigned int data)
 {
-  uint8 prev = READ_BYTE(scd.word_ram[0], (address >> 1) & 0x1ffff);
+  uint8 prev = WRAM_RB(WRAM_1M(0, (address >> 1) & 0x1ffff));
 
   if (address & 1)
   {
@@ -223,13 +256,13 @@ void dot_ram_0_write8(unsigned int address, unsigned int data)
     data = (prev & 0x0f) | (data << 4);
   }
 
-  data = gfx.lut_prio[(scd.regs[0x02>>1].w >> 3) & 0x03][prev][data];
-  WRITE_BYTE(scd.word_ram[0], (address >> 1) & 0x1ffff, data);
+  data = gfx_prio(PRIO_MODE, prev, data);
+  WRAM_WB(WRAM_1M(0, (address >> 1) & 0x1ffff), data);
 }
 
 void dot_ram_1_write8(unsigned int address, unsigned int data)
 {
-  uint8 prev = READ_BYTE(scd.word_ram[1], (address >> 1) & 0x1ffff);
+  uint8 prev = WRAM_RB(WRAM_1M(1, (address >> 1) & 0x1ffff));
 
   if (address & 1)
   {
@@ -240,9 +273,25 @@ void dot_ram_1_write8(unsigned int address, unsigned int data)
     data = (prev & 0x0f) | (data << 4);
   }
 
-  data = gfx.lut_prio[(scd.regs[0x02>>1].w >> 3) & 0x03][prev][data];
-  WRITE_BYTE(scd.word_ram[1], (address >> 1) & 0x1ffff, data);
+  data = gfx_prio(PRIO_MODE, prev, data);
+  WRAM_WB(WRAM_1M(1, (address >> 1) & 0x1ffff), data);
 }
+
+
+/***************************************************************/
+/*  WORD-RAM 0 & 1 seen directly by a CPU (1M Mode)  GW_MCD     */
+/*  ($200000-$21FFFF on the MAIN-CPU, $0C0000-$0DFFFF on the    */
+/*  SUB-CPU): every other word of the 2M layout, so handlers.   */
+/***************************************************************/
+
+unsigned int bank_ram_0_read8(unsigned int address)  { return WRAM_RB(WRAM_1M(0, address & 0x1ffff)); }
+unsigned int bank_ram_1_read8(unsigned int address)  { return WRAM_RB(WRAM_1M(1, address & 0x1ffff)); }
+unsigned int bank_ram_0_read16(unsigned int address) { return WRAM_RW(WRAM_1M(0, address & 0x1fffe)); }
+unsigned int bank_ram_1_read16(unsigned int address) { return WRAM_RW(WRAM_1M(1, address & 0x1fffe)); }
+void bank_ram_0_write8(unsigned int address, unsigned int data)  { WRAM_WB(WRAM_1M(0, address & 0x1ffff), data); }
+void bank_ram_1_write8(unsigned int address, unsigned int data)  { WRAM_WB(WRAM_1M(1, address & 0x1ffff), data); }
+void bank_ram_0_write16(unsigned int address, unsigned int data) { WRAM_WW(WRAM_1M(0, address & 0x1fffe), data); }
+void bank_ram_1_write16(unsigned int address, unsigned int data) { WRAM_WW(WRAM_1M(1, address & 0x1fffe), data); }
 
 
 /***************************************************************/
@@ -251,50 +300,50 @@ void dot_ram_1_write8(unsigned int address, unsigned int data)
 
 unsigned int cell_ram_0_read16(unsigned int address)
 {
-  address = gfx.lut_offset[(address >> 2) & 0x7fff] | (address & 0x10002);
-  return *(uint16 *)(scd.word_ram[0] + address);
+  address = gfx_cell_offset((address >> 2) & 0x7fff) | (address & 0x10002);
+  return *(uint16 *)WRAM_P(WRAM_1M(0, address));
 }
 
 unsigned int cell_ram_1_read16(unsigned int address)
 {
-  address = gfx.lut_offset[(address >> 2) & 0x7fff] | (address & 0x10002);
-  return *(uint16 *)(scd.word_ram[1] + address);
+  address = gfx_cell_offset((address >> 2) & 0x7fff) | (address & 0x10002);
+  return *(uint16 *)WRAM_P(WRAM_1M(1, address));
 }
 
 void cell_ram_0_write16(unsigned int address, unsigned int data)
 {
-  address = gfx.lut_offset[(address >> 2) & 0x7fff] | (address & 0x10002);
-  *(uint16 *)(scd.word_ram[0] + address) = data;
+  address = gfx_cell_offset((address >> 2) & 0x7fff) | (address & 0x10002);
+  *(uint16 *)WRAM_P(WRAM_1M(0, address)) = data;
 }
 
 void cell_ram_1_write16(unsigned int address, unsigned int data)
 {
-  address = gfx.lut_offset[(address >> 2) & 0x7fff] | (address & 0x10002);
-  *(uint16 *)(scd.word_ram[1] + address) = data;
+  address = gfx_cell_offset((address >> 2) & 0x7fff) | (address & 0x10002);
+  *(uint16 *)WRAM_P(WRAM_1M(1, address)) = data;
 }
 
 unsigned int cell_ram_0_read8(unsigned int address)
 {
-  address = gfx.lut_offset[(address >> 2) & 0x7fff] | (address & 0x10003);
-  return READ_BYTE(scd.word_ram[0], address);
+  address = gfx_cell_offset((address >> 2) & 0x7fff) | (address & 0x10003);
+  return WRAM_RB(WRAM_1M(0, address));
 }
 
 unsigned int cell_ram_1_read8(unsigned int address)
 {
-  address = gfx.lut_offset[(address >> 2) & 0x7fff] | (address & 0x10003);
-  return READ_BYTE(scd.word_ram[1], address);
+  address = gfx_cell_offset((address >> 2) & 0x7fff) | (address & 0x10003);
+  return WRAM_RB(WRAM_1M(1, address));
 }
 
 void cell_ram_0_write8(unsigned int address, unsigned int data)
 {
-  address = gfx.lut_offset[(address >> 2) & 0x7fff] | (address & 0x10003);
-  WRITE_BYTE(scd.word_ram[0], address, data);
+  address = gfx_cell_offset((address >> 2) & 0x7fff) | (address & 0x10003);
+  WRAM_WB(WRAM_1M(0, address), data);
 }
 
 void cell_ram_1_write8(unsigned int address, unsigned int data)
 {
-  address = gfx.lut_offset[(address >> 2) & 0x7fff] | (address & 0x10003);
-  WRITE_BYTE(scd.word_ram[1], address, data);
+  address = gfx_cell_offset((address >> 2) & 0x7fff) | (address & 0x10003);
+  WRAM_WB(WRAM_1M(1, address), data);
 }
 
 
@@ -304,73 +353,13 @@ void cell_ram_1_write8(unsigned int address, unsigned int data)
 
 void gfx_init(void)
 {
-  int i, j;
-  uint16 offset;
+  int i;
   uint8 mask, row, col, temp;
 
   memset(&gfx, 0, sizeof(gfx_t));
 
-  /* Initialize cell image lookup table */
-  /* $220000-$22FFFF corresponds to $200000-$20FFFF */
-  for (i=0; i<0x4000; i++)
-  {
-    offset = (i & 0x07) << 8;                     /* cell vline (0-7) */ 
-    offset = offset | (((i >> 8) & 0x3f) << 2);   /* cell x offset (0-63) */
-    offset = offset | (((i >> 3) & 0x1f) << 11);  /* cell y offset (0-31) */
-    gfx.lut_offset[i] = offset;
-  }
-  
-  /* $230000-$237FFF corresponds to $210000-$217FFF */
-  for (i=0x4000; i<0x6000; i++)
-  {
-    offset = (i & 0x07) << 8;                     /* cell vline (0-7) */ 
-    offset = offset | (((i >> 7) & 0x3f) << 2);   /* cell x offset (0-63) */
-    offset = offset | (((i >> 3) & 0x0f) << 11);  /* cell y offset (0-15) */
-    gfx.lut_offset[i] = offset;
-  }
-
-  /* $238000-$23BFFF corresponds to $218000-$21BFFF */
-  for (i=0x6000; i<0x7000; i++)
-  {
-    offset = (i & 0x07) << 8;                     /* cell vline (0-7) */ 
-    offset = offset | (((i >> 6) & 0x3f) << 2);   /* cell x offset (0-63) */
-    offset = offset | (((i >> 3) & 0x07) << 11);  /* cell y offset (0-7) */
-    gfx.lut_offset[i] = offset | 0x8000;
-  }
-
-  /* $23C000-$23DFFF corresponds to $21C000-$21DFFF */
-  for (i=0x7000; i<0x7800; i++)
-  {
-    offset = (i & 0x07) << 8;                     /* cell vline (0-7) */ 
-    offset = offset | (((i >> 5) & 0x3f) << 2);   /* cell x offset (0-63) */
-    offset = offset | (((i >> 3) & 0x03) << 11);  /* cell y offset (0-3) */
-    gfx.lut_offset[i] = offset | 0xc000;
-  }
-
-  /* $23E000-$23FFFF corresponds to $21E000-$21FFFF */
-  for (i=0x7800; i<0x8000; i++)
-  {
-    offset = (i & 0x07) << 8;                     /* cell vline (0-7) */ 
-    offset = offset | (((i >> 5) & 0x3f) << 2);   /* cell x offset (0-63) */
-    offset = offset | (((i >> 3) & 0x03) << 11);  /* cell y offset (0-3) */
-    gfx.lut_offset[i] = offset | 0xe000;
-  }
-
-  /* Initialize priority modes lookup table */
-  for (i=0; i<0x100; i++)
-  {
-    for (j=0; j<0x100; j++)
-    {
-      /* normal */
-      gfx.lut_prio[0][i][j] = j;
-      /* underwrite */
-      gfx.lut_prio[1][i][j] = ((i & 0x0f) ? (i & 0x0f) : (j & 0x0f)) | ((i & 0xf0) ? (i & 0xf0) : (j & 0xf0));
-      /* overwrite */
-      gfx.lut_prio[2][i][j] = ((j & 0x0f) ? (j & 0x0f) : (i & 0x0f)) | ((j & 0xf0) ? (j & 0xf0) : (i & 0xf0));
-      /* invalid */
-      gfx.lut_prio[3][i][j] = i;
-    }
-  }
+  /* GW_MCD: the cell image offsets and the priority modes are computed
+   * (gfx_cell_offset, gfx_prio): their tables took 320K */
 
   /* Initialize cell lookup table             */
   /* table entry = yyxxshrr (8 bits)          */
@@ -432,10 +421,10 @@ int gfx_context_save(uint8 *state)
   save_param(&gfx.bufferOffset, sizeof(gfx.bufferOffset));
   save_param(&gfx.bufferStart, sizeof(gfx.bufferStart));
 
-  tmp32 = (uint8 *)(gfx.tracePtr) - scd.word_ram_2M;
+  tmp32 = gfx.traceOff;
   save_param(&tmp32, 4);
 
-  tmp32 = (uint8 *)(gfx.mapPtr) - scd.word_ram_2M;
+  tmp32 = gfx.mapOff;
   save_param(&tmp32, 4);
 
   return bufferptr;
@@ -456,11 +445,11 @@ int gfx_context_load(uint8 *state)
 
   load_param(&tmp32, 4);
   tmp32 &= 0x3fff8;
-  gfx.tracePtr = (uint16 *)(scd.word_ram_2M + tmp32);
+  gfx.traceOff = tmp32;
 
   load_param(&tmp32, 4);
   tmp32 &= ~((1 << ((2*gfx.mapShift) + 1)) - 1) & 0x3ffff;
-  gfx.mapPtr = (uint16 *)(scd.word_ram_2M + tmp32);
+  gfx.mapOff = tmp32;
 
   return bufferptr;
 }
@@ -475,18 +464,20 @@ INLINE void gfx_render(uint32 bufferIndex, uint32 width)
   uint32 stamp_mask = (scd.regs[0x58>>1].byte.l & 0x02) ? 0x7fc : 0x7ff;
 
   /* pixel map start position for current line (13.3 format converted to 13.11) */
-  uint32 xpos = *gfx.tracePtr++ << 8;
-  uint32 ypos = *gfx.tracePtr++ << 8;
+  /* (GW_MCD: the trace vector is 8-aligned, so its 4 words are in the same 128K block) */
+  uint16 *trace = (uint16 *)WRAM_P(gfx.traceOff);
+  uint32 xpos = trace[0] << 8;
+  uint32 ypos = trace[1] << 8;
 
   /* pixel map offset values for current line (5.11 format) */
-  uint32 xoffset = (int16) *gfx.tracePtr++;
-  uint32 yoffset = (int16) *gfx.tracePtr++;
+  uint32 xoffset = (int16) trace[2];
+  uint32 yoffset = (int16) trace[3];
 
-  /* handle trace vector address overflow */
-  if (gfx.tracePtr == (uint16 *)(scd.word_ram_2M + 0x40000))
-  {
-    gfx.tracePtr = (uint16 *)(scd.word_ram_2M);
-  }
+  /* next trace vector, with address overflow */
+  gfx.traceOff = (gfx.traceOff + 8) & 0x3fff8;
+
+  /* stamp map table (GW_MCD: aligned on its size, at most 128K: in one block) */
+  uint16 *map = (uint16 *)WRAM_P(gfx.mapOff);
 
   /* process all dots */
   while (width--)
@@ -514,7 +505,7 @@ INLINE void gfx_render(uint32 bufferIndex, uint32 width)
     else
     {
       /* read stamp map table data */
-      stamp_data = gfx.mapPtr[(xpos >> gfx.stampShift) | ((ypos >> gfx.stampShift) << gfx.mapShift)];
+      stamp_data = map[(xpos >> gfx.stampShift) | ((ypos >> gfx.stampShift) << gfx.mapShift)];
 
       /* stamp generator base index                                     */
       /* sss ssssssss ccyyyxxx (16x16) or sss sssssscc ccyyyxxx (32x32) */
@@ -545,7 +536,7 @@ INLINE void gfx_render(uint32 bufferIndex, uint32 width)
         stamp_index |= gfx.lut_pixel[stamp_data | ((xpos >> 8) & 0x38) | ((ypos >> 5) & 0x1c0)];
 
         /* read pixel pair (2 pixels/byte) */
-        pixel_out = READ_BYTE(scd.word_ram_2M, stamp_index >> 1);
+        pixel_out = WRAM_RB(stamp_index >> 1);
 
         /* extract left or rigth pixel */
         if (stamp_index & 1)
@@ -565,7 +556,7 @@ INLINE void gfx_render(uint32 bufferIndex, uint32 width)
     }
 
     /* read out paired pixel data */
-    pixel_in = READ_BYTE(scd.word_ram_2M, (bufferIndex >> 1) & 0x3ffff);
+    pixel_in = WRAM_RB((bufferIndex >> 1) & 0x3ffff);
 
     /* update left or rigth pixel */
     if (bufferIndex & 1)
@@ -578,10 +569,10 @@ INLINE void gfx_render(uint32 bufferIndex, uint32 width)
     }
 
     /* priority mode write */
-    pixel_out = gfx.lut_prio[(scd.regs[0x02>>1].w >> 3) & 0x03][pixel_in][pixel_out];
+    pixel_out = gfx_prio(PRIO_MODE, pixel_in, pixel_out);
 
     /* write data to image buffer */
-    WRITE_BYTE(scd.word_ram_2M, (bufferIndex >> 1) & 0x3ffff, pixel_out);
+    WRAM_WB((bufferIndex >> 1) & 0x3ffff, pixel_out);
 
     /* check current pixel position  */
     if ((bufferIndex & 7) != 7)
@@ -606,7 +597,7 @@ void gfx_start(unsigned int base, int cycles)
   uint32 mask;
 
   /* trace vector pointer */
-  gfx.tracePtr = (uint16 *)(scd.word_ram_2M + ((base << 2) & 0x3fff8));
+  gfx.traceOff = (base << 2) & 0x3fff8;
 
   /* stamps & stamp map size */
   switch ((scd.regs[0x58>>1].byte.l >> 1) & 0x03)
@@ -641,7 +632,7 @@ void gfx_start(unsigned int base, int cycles)
   }
 
   /* stamp map table base address */
-  gfx.mapPtr = (uint16 *)(scd.word_ram_2M + ((scd.regs[0x5a>>1].w << 2) & mask));
+  gfx.mapOff = (scd.regs[0x5a>>1].w << 2) & mask;
 
   /* image buffer column offset (64 pixels/cell, minus 7 pixels to restart at cell beginning) */
   gfx.bufferOffset = (((scd.regs[0x5c>>1].byte.l & 0x1f) + 1) << 6) - 7;

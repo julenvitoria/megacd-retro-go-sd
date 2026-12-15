@@ -49,13 +49,17 @@ void s68k_clear_wait(void)
 /* ---- setup ---- */
 static int mcd_rate;
 
-void mcd_init(const unsigned char *bios, int pal, int samplerate)
+void mcd_init(const mcd_mem_t *mem, int pal, int samplerate)
 {
   mcd_master_clock = pal ? MCLOCK_PAL : MCLOCK_NTSC;
   mcd_rate = samplerate;
 
-  /* BOOT ROM (stored byte-swapped, like the cartridge ROM) */
-  memcpy(scd.bootrom, bios, sizeof(scd.bootrom));
+  /* the big memories (mcd.h) */
+  scd.bootrom = (uint8 *)mem->bios;
+  scd.prg_ram = mem->prg_ram;
+  scd.wram[0] = mem->wram[0];
+  scd.wram[1] = mem->wram[1];
+  scd.pcm_hw.ram = mem->pcm_ram;
 
   /* SUB-CPU: same code as the main CPU, its own context and maps */
 #ifdef CPU68K
@@ -163,7 +167,7 @@ void mcd_audio(int16_t *out, int samples)
 }
 
 unsigned char *mcd_prg_ram(void) { return scd.prg_ram; }   /* debugging */
-unsigned char *mcd_word_ram_2m(void) { return scd.word_ram_2M; }   /* debugging */
+unsigned char *mcd_word_ram(int half) { return scd.wram[half & 1]; }   /* debugging */
 
 /* ---- CD image files on the PC (the console's FatFs ignores case anyway) ---- */
 #ifndef MCD_FATFS

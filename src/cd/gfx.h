@@ -45,14 +45,13 @@ typedef struct
   uint32 cycles;                    /* current cycles count for graphics operation */
   uint32 cyclesPerLine;             /* current graphics operation timings */
   uint32 dotMask;                   /* stamp map size mask */
-  uint16 *tracePtr;                 /* trace vector pointer */
-  uint16 *mapPtr;                   /* stamp map table base address */
+  uint32 traceOff;                  /* trace vector Word-RAM offset (GW_MCD: was a pointer) */
+  uint32 mapOff;                    /* stamp map table Word-RAM offset (GW_MCD: was a pointer) */
   uint8 stampShift;                 /* stamp pixel shift value (related to stamp size) */
   uint8 mapShift;                   /* stamp map table shift value (related to stamp map size) */
   uint16 bufferOffset;              /* image buffer column offset */
   uint32 bufferStart;               /* image buffer start index */
-  uint16 lut_offset[0x8000];        /* Cell Image -> WORD-RAM offset lookup table (1M Mode) */
-  uint8 lut_prio[4][0x100][0x100];  /* WORD-RAM data writes priority lookup table */
+  /* GW_MCD: no lut_offset (64K) nor lut_prio (256K): computed (gfx.c) */
   uint8 lut_pixel[0x200];           /* Graphics operation dot offset lookup table */
   uint8 lut_cell[0x100];            /* Graphics operation stamp offset lookup table */
 } gfx_t;
@@ -64,6 +63,16 @@ typedef struct
 extern void word_ram_0_dma_w(unsigned int length);
 extern void word_ram_1_dma_w(unsigned int length);
 extern void word_ram_2M_dma_w(unsigned int length);
+
+/* GW_MCD: 1M mode, the bank a CPU sees directly */
+extern unsigned int bank_ram_0_read8(unsigned int address);
+extern unsigned int bank_ram_1_read8(unsigned int address);
+extern unsigned int bank_ram_0_read16(unsigned int address);
+extern unsigned int bank_ram_1_read16(unsigned int address);
+extern void bank_ram_0_write8(unsigned int address, unsigned int data);
+extern void bank_ram_1_write8(unsigned int address, unsigned int data);
+extern void bank_ram_0_write16(unsigned int address, unsigned int data);
+extern void bank_ram_1_write16(unsigned int address, unsigned int data);
 
 /***************************************************************/
 /*          WORD-RAM 0 & 1 CPU interfaces (1M mode)            */

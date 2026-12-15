@@ -3,8 +3,16 @@
 #define MCD_H
 #include <stdint.h>
 
-/* bios: 128 KB, byte-swapped like Gwenesis' ROM_DATA */
-void mcd_init(const unsigned char *bios, int pal, int samplerate);
+/* Where the Mega-CD's memories are: the platform puts each one where it fits.
+ * All 16-bit words in host order (byte-swapped like Gwenesis' ROM_DATA). */
+typedef struct {
+  const unsigned char *bios;   /* 128 KB BOOT ROM (read only: may be in flash) */
+  unsigned char *prg_ram;      /* 512 KB */
+  unsigned char *wram[2];      /* Word RAM: 2 x 128 KB, $00000-$1FFFF and $20000-$3FFFF */
+  unsigned char *pcm_ram;      /* 64 KB */
+} mcd_mem_t;
+
+void mcd_init(const mcd_mem_t *mem, int pal, int samplerate);
 int  mcd_load_cd(const char *path);   /* .cue, .iso or .bin; 0 = no CD image */
 void mcd_reset(void);
 void mcd_maps_changed(void);

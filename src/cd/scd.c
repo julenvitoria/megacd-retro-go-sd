@@ -38,6 +38,30 @@
 
 #include "shared.h"
 
+/* GW_MCD: Word-RAM is kept once in its 2M layout (scd.h). A 2M page is plain
+ * memory; a 1M bank seen directly by a CPU goes through handlers. */
+#define WRAM_PAGE(i) (scd.wram[((i) >> 1) & 1] + (((i) & 1) << 16))
+
+static void map_bank_main(int i, int b)
+{
+  m68k.memory_map[i].base    = NULL;
+  m68k.memory_map[i].read8   = b ? bank_ram_1_read8   : bank_ram_0_read8;
+  m68k.memory_map[i].read16  = b ? bank_ram_1_read16  : bank_ram_0_read16;
+  m68k.memory_map[i].write8  = b ? bank_ram_1_write8  : bank_ram_0_write8;
+  m68k.memory_map[i].write16 = b ? bank_ram_1_write16 : bank_ram_0_write16;
+  zbank_memory_map[i].read   = b ? bank_ram_1_read8   : bank_ram_0_read8;
+  zbank_memory_map[i].write  = b ? bank_ram_1_write8  : bank_ram_0_write8;
+}
+
+static void map_bank_sub(int i, int b)
+{
+  s68k.memory_map[i].base    = NULL;
+  s68k.memory_map[i].read8   = b ? bank_ram_1_read8   : bank_ram_0_read8;
+  s68k.memory_map[i].read16  = b ? bank_ram_1_read16  : bank_ram_0_read16;
+  s68k.memory_map[i].write8  = b ? bank_ram_1_write8  : bank_ram_0_write8;
+  s68k.memory_map[i].write16 = b ? bank_ram_1_write16 : bank_ram_0_write16;
+}
+
 /*--------------------------------------------------------------------------*/
 /* Unused area (return open bus data, i.e prefetched instruction word)      */
 /*--------------------------------------------------------------------------*/
@@ -739,52 +763,27 @@ static unsigned int scd_read_word(unsigned int address)
 INLINE void word_ram_switch(uint8 mode)
 {
   int i;
-  uint16 *ptr1 = (uint16 *)(scd.word_ram_2M);
-  uint16 *ptr2 = (uint16 *)(scd.word_ram[0]);
-  uint16 *ptr3 = (uint16 *)(scd.word_ram[1]);
 
+  /* GW_MCD: Word-RAM stays in its 2M layout (scd.h): nothing to copy */
   if (mode & 0x04)
   {
-    /* 2M -> 1M mode */
-    for (i=0; i<0x10000; i++)
-    {
-      *ptr2++=*ptr1++;
-      *ptr3++=*ptr1++;
-    }
+    /* 2M -> 1M mode: the callers map the banks ($200000-$21FFFF on the
+       MAIN-CPU, $0C0000-$0DFFFF on the SUB-CPU) with map_bank_main/sub */
+  }
+  else
+  {
+    /* 1M -> 2M mode */
 
-    /* MAIN-CPU: $200000-$21FFFF is mapped to Word-RAM 0 or 1 */
+    /* MAIN-CPU: $200000-$21FFFF is mapped to 256K Word-RAM (lower 128K) */
     for (i=scd.cartridge.boot+0x20; i<scd.cartridge.boot+0x22; i++)
     {
+      m68k.memory_map[i].base    = WRAM_PAGE(i);
       m68k.memory_map[i].read8   = NULL;
       m68k.memory_map[i].read16  = NULL;
       m68k.memory_map[i].write8  = NULL;
       m68k.memory_map[i].write16 = NULL;
       zbank_memory_map[i].read   = NULL;
       zbank_memory_map[i].write  = NULL;
-    }
-
-    /* SUB-CPU: $0C0000-$0DFFFF is mapped to Word-RAM 0 or 1 */
-    for (i=0x0c; i<0x0e; i++)
-    {
-      s68k.memory_map[i].read8   = NULL;
-      s68k.memory_map[i].read16  = NULL;
-      s68k.memory_map[i].write8  = NULL;
-      s68k.memory_map[i].write16 = NULL;
-    }
-  }
-  else
-  {
-    /* 1M -> 2M mode */
-    for (i=0; i<0x10000; i++)
-    {
-      *ptr1++=*ptr2++;
-      *ptr1++=*ptr3++;
-    }
-
-    /* MAIN-CPU: $200000-$21FFFF is mapped to 256K Word-RAM (lower 128K) */
-    for (i=scd.cartridge.boot+0x20; i<scd.cartridge.boot+0x22; i++)
-    {
-      m68k.memory_map[i].base = scd.word_ram_2M + ((i & 0x03) << 16);
     }
 
     /* SUB-CPU: $0C0000-$0DFFFF is unmapped */
@@ -868,7 +867,7 @@ static void scd_write_byte(unsigned int address, unsigned int data)
             for (i=scd.cartridge.boot+0x20; i<scd.cartridge.boot+0x22; i++)
             {
               /* Word-RAM 1 data mapped at $200000-$21FFFF */
-              m68k.memory_map[i].base = scd.word_ram[1] + ((i & 0x01) << 16);
+              map_bank_main(i, 1);
             }
 
             for (i=scd.cartridge.boot+0x22; i<scd.cartridge.boot+0x24; i++)
@@ -895,7 +894,7 @@ static void scd_write_byte(unsigned int address, unsigned int data)
             for (i=0x0c; i<0x0e; i++)
             {
               /* Word-RAM 0 data mapped at $0C0000-$0DFFFF */
-              s68k.memory_map[i].base = scd.word_ram[0] + ((i & 0x01) << 16);
+              map_bank_sub(i, 0);
             }
 
             /* writing 1 to RET bit in 1M mode returns Word-RAM to MAIN-CPU in 2M mode */
@@ -907,7 +906,7 @@ static void scd_write_byte(unsigned int address, unsigned int data)
             for (i=scd.cartridge.boot+0x20; i<scd.cartridge.boot+0x22; i++)
             {
               /* Word-RAM 0 data mapped at $200000-$21FFFF */
-              m68k.memory_map[i].base = scd.word_ram[0] + ((i & 0x01) << 16);
+              map_bank_main(i, 0);
             }
 
             for (i=scd.cartridge.boot+0x22; i<scd.cartridge.boot+0x24; i++)
@@ -934,7 +933,7 @@ static void scd_write_byte(unsigned int address, unsigned int data)
             for (i=0x0c; i<0x0e; i++)
             {
               /* Word-RAM 1 data mapped at $0C0000-$0DFFFF */
-              s68k.memory_map[i].base = scd.word_ram[1] + ((i & 0x01) << 16);
+              map_bank_sub(i, 1);
             }
           }
 
@@ -1222,7 +1221,7 @@ static void scd_write_word(unsigned int address, unsigned int data)
             for (i=scd.cartridge.boot+0x20; i<scd.cartridge.boot+0x22; i++)
             {
               /* Word-RAM 1 data mapped at $200000-$21FFFF */
-              m68k.memory_map[i].base = scd.word_ram[1] + ((i & 0x01) << 16);
+              map_bank_main(i, 1);
             }
 
             for (i=scd.cartridge.boot+0x22; i<scd.cartridge.boot+0x24; i++)
@@ -1249,7 +1248,7 @@ static void scd_write_word(unsigned int address, unsigned int data)
             for (i=0x0c; i<0x0e; i++)
             {
               /* Word-RAM 0 data mapped at $0C0000-$0DFFFF */
-              s68k.memory_map[i].base = scd.word_ram[0] + ((i & 0x01) << 16);
+              map_bank_sub(i, 0);
             }
 
             /* writing 1 to RET bit in 1M mode returns Word-RAM to MAIN-CPU in 2M mode */
@@ -1261,7 +1260,7 @@ static void scd_write_word(unsigned int address, unsigned int data)
             for (i=scd.cartridge.boot+0x20; i<scd.cartridge.boot+0x22; i++)
             {
               /* Word-RAM 0 data mapped at $200000-$21FFFF */
-              m68k.memory_map[i].base = scd.word_ram[0] + ((i & 0x01) << 16);
+              map_bank_main(i, 0);
             }
 
             for (i=scd.cartridge.boot+0x22; i<scd.cartridge.boot+0x24; i++)
@@ -1288,7 +1287,7 @@ static void scd_write_word(unsigned int address, unsigned int data)
             for (i=0x0c; i<0x0e; i++)
             {
               /* Word-RAM 1 data mapped at $0C0000-$0DFFFF */
-              s68k.memory_map[i].base = scd.word_ram[1] + ((i & 0x01) << 16);
+              map_bank_sub(i, 1);
             }
           }
 
@@ -1645,7 +1644,7 @@ void scd_init(void)
   for (i=base+0x20; i<base+0x40; i++)
   {
     /* $200000-$23FFFF (resp. $600000-$63FFFF): Word-RAM in 2M mode (256KB), mirrored up to $3FFFFF (resp. $7FFFFF) */
-    m68k.memory_map[i].base  = scd.word_ram_2M + ((i & 0x03) << 16);
+    m68k.memory_map[i].base  = WRAM_PAGE(i);
 
     /* automatic mirrored range remapping when switching Word-RAM */
     if (i > (base + 0x23))
@@ -1703,7 +1702,7 @@ void scd_init(void)
       case 0x0b:
       {
         /* $080000-$0BFFFF (mirrored every 1MB): Word-RAM in 2M mode (256KB)*/
-        s68k.memory_map[i].base = scd.word_ram_2M + ((i & 0x03) << 16);
+        s68k.memory_map[i].base = WRAM_PAGE(i);
 
         /* automatic mirrored range remapping when switching Word-RAM */
         if (i > 0x0f)
@@ -1728,7 +1727,7 @@ void scd_init(void)
       case 0x0d:
       {
         /* $0C0000-$0DFFFF (mirrored every 1MB):  unused in 2M mode (?) */
-        s68k.memory_map[i].base = scd.word_ram_2M + ((i & 0x03) << 16);
+        s68k.memory_map[i].base = WRAM_PAGE(i);
 
         /* automatic mirrored range remapping when switching Word-RAM */
         if (i > 0x0f)
@@ -1780,9 +1779,9 @@ void scd_init(void)
   scd.cycles_per_line = (uint32) (MCYCLES_PER_LINE * ((float)SCD_CLOCK / (float)mcd_master_clock /* GW_MCD */));
 
   /* Clear RAM */
-  memset(scd.prg_ram, 0x00, sizeof(scd.prg_ram));
-  memset(scd.word_ram, 0x00, sizeof(scd.word_ram));
-  memset(scd.word_ram_2M, 0x00, sizeof(scd.word_ram_2M));
+  memset(scd.prg_ram, 0x00, 0x80000);
+  memset(scd.wram[0], 0x00, 0x20000);
+  memset(scd.wram[1], 0x00, 0x20000);
   memset(scd.bram, 0x00, sizeof(scd.bram));
 }
 
@@ -2042,19 +2041,11 @@ int scd_context_save(uint8 *state)
   bufferptr += pcm_context_save(&state[bufferptr]);
 
   /* PRG-RAM */
-  save_param(scd.prg_ram, sizeof(scd.prg_ram));
+  save_param(scd.prg_ram, 0x80000);
 
-  /* Word-RAM */
-  if (scd.regs[0x03>>1].byte.l & 0x04)
-  {
-    /* 1M mode */
-    save_param(scd.word_ram, sizeof(scd.word_ram));
-  }
-  else
-  {
-    /* 2M mode */
-    save_param(scd.word_ram_2M, sizeof(scd.word_ram_2M));
-  }
+  /* Word-RAM (GW_MCD: always in its 2M layout) */
+  save_param(scd.wram[0], 0x20000);
+  save_param(scd.wram[1], 0x20000);
 
   /* MAIN-CPU & SUB-CPU polling */
   save_param(&m68k.poll, sizeof(m68k.poll));
@@ -2124,7 +2115,7 @@ int scd_context_load(uint8 *state, char *version)
   bufferptr += pcm_context_load(&state[bufferptr]);
 
   /* PRG-RAM */
-  load_param(scd.prg_ram, sizeof(scd.prg_ram));
+  load_param(scd.prg_ram, 0x80000);
 
   /* PRG-RAM 128K bank mapped on MAIN-CPU side */
   m68k.memory_map[scd.cartridge.boot + 0x02].base = scd.prg_ram + ((scd.regs[0x03>>1].byte.l & 0xc0) << 11);
@@ -2153,8 +2144,9 @@ int scd_context_load(uint8 *state, char *version)
   /* Word-RAM */
   if (scd.regs[0x03>>1].byte.l & 0x04)
   {
-    /* 1M Mode */
-    load_param(scd.word_ram, sizeof(scd.word_ram));
+    /* 1M Mode (GW_MCD: Word-RAM always in its 2M layout) */
+    load_param(scd.wram[0], 0x20000);
+    load_param(scd.wram[1], 0x20000);
 
     if (scd.regs[0x03>>1].byte.l & 0x01)
     {
@@ -2162,7 +2154,7 @@ int scd_context_load(uint8 *state, char *version)
       for (i=scd.cartridge.boot+0x20; i<scd.cartridge.boot+0x22; i++)
       {
         /* Word-RAM 1 data mapped at $200000-$21FFFF */
-        m68k.memory_map[i].base = scd.word_ram[1] + ((i & 0x01) << 16);
+        map_bank_main(i, 1);
         m68k.memory_map[i].read8   = NULL;
         m68k.memory_map[i].read16  = NULL;
         m68k.memory_map[i].write8  = NULL;
@@ -2195,7 +2187,7 @@ int scd_context_load(uint8 *state, char *version)
       for (i=0x0c; i<0x0e; i++)
       {
         /* Word-RAM 0 data mapped at $0C0000-$0DFFFF */
-        s68k.memory_map[i].base    = scd.word_ram[0] + ((i & 0x01) << 16);
+        map_bank_sub(i, 0);
         s68k.memory_map[i].read8   = NULL;
         s68k.memory_map[i].read16  = NULL;
         s68k.memory_map[i].write8  = NULL;
@@ -2208,7 +2200,7 @@ int scd_context_load(uint8 *state, char *version)
       for (i=scd.cartridge.boot+0x20; i<scd.cartridge.boot+0x22; i++)
       {
         /* Word-RAM 0 data mapped at $200000-$21FFFF */
-        m68k.memory_map[i].base = scd.word_ram[0] + ((i & 0x01) << 16);
+        map_bank_main(i, 0);
         m68k.memory_map[i].read8   = NULL;
         m68k.memory_map[i].read16  = NULL;
         m68k.memory_map[i].write8  = NULL;
@@ -2241,7 +2233,7 @@ int scd_context_load(uint8 *state, char *version)
       for (i=0x0c; i<0x0e; i++)
       {
         /* Word-RAM 1 data mapped at $0C0000-$0DFFFF */
-        s68k.memory_map[i].base    = scd.word_ram[1] + ((i & 0x01) << 16);
+        map_bank_sub(i, 1);
         s68k.memory_map[i].read8   = NULL;
         s68k.memory_map[i].read16  = NULL;
         s68k.memory_map[i].write8  = NULL;
@@ -2251,8 +2243,9 @@ int scd_context_load(uint8 *state, char *version)
   }
   else
   {
-    /* 2M mode */
-    load_param(scd.word_ram_2M, sizeof(scd.word_ram_2M));
+    /* 2M mode (GW_MCD: Word-RAM always in its 2M layout) */
+    load_param(scd.wram[0], 0x20000);
+    load_param(scd.wram[1], 0x20000);
 
     /* check RET bit */
     if (scd.regs[0x03>>1].byte.l & 0x01)
@@ -2260,7 +2253,7 @@ int scd_context_load(uint8 *state, char *version)
       /* MAIN-CPU: $200000-$23FFFF is mapped to 256K Word-RAM */
       for (i=scd.cartridge.boot+0x20; i<scd.cartridge.boot+0x24; i++)
       {
-        m68k.memory_map[i].base    = scd.word_ram_2M + ((i & 0x03) << 16);
+        m68k.memory_map[i].base    = WRAM_PAGE(i);
         m68k.memory_map[i].read8   = NULL;
         m68k.memory_map[i].read16  = NULL;
         m68k.memory_map[i].write8  = NULL;
@@ -2283,7 +2276,7 @@ int scd_context_load(uint8 *state, char *version)
       /* MAIN-CPU: $200000-$23FFFF is unmapped */
       for (i=scd.cartridge.boot+0x20; i<scd.cartridge.boot+0x24; i++)
       {
-        m68k.memory_map[i].base    = scd.word_ram_2M + ((i & 0x03) << 16);
+        m68k.memory_map[i].base    = WRAM_PAGE(i);
         m68k.memory_map[i].read8   = m68k_read_bus_8;
         m68k.memory_map[i].read16  = m68k_read_bus_16;
         m68k.memory_map[i].write8  = m68k_unused_8_w;

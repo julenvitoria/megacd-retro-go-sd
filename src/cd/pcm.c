@@ -50,8 +50,11 @@ void pcm_init(double clock, int samplerate)
 
 void pcm_reset(void)
 {
-  /* reset chip & clear external RAM */
+  /* reset chip & clear external RAM (GW_MCD: the RAM is not in the struct) */
+  uint8 *ram = pcm.ram;
   memset(&pcm, 0, sizeof(pcm_t));
+  pcm.ram = ram;
+  memset(pcm.ram, 0, 0x10000);
 
   /* reset default bank */
   pcm.bank = pcm.ram;
@@ -86,7 +89,7 @@ int pcm_context_save(uint8 *state)
   save_param(&pcm.enabled, sizeof(pcm.enabled));
   save_param(&pcm.status, sizeof(pcm.status));
   save_param(&pcm.index, sizeof(pcm.index));
-  save_param(pcm.ram, sizeof(pcm.ram));
+  save_param(pcm.ram, 0x10000);
 
   return bufferptr;
 }
@@ -106,7 +109,7 @@ int pcm_context_load(uint8 *state)
   load_param(&pcm.status, sizeof(pcm.status));
   load_param(&pcm.index, sizeof(pcm.index));
   pcm.index &= 7;
-  load_param(pcm.ram, sizeof(pcm.ram));
+  load_param(pcm.ram, 0x10000);
 
   return bufferptr;
 }

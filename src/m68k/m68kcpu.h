@@ -544,11 +544,24 @@ void gwenesis_m68k_load_state(FILE *file, int ss_version);
 /* ----------------------------- Read / Write ----------------------------- */
 
 /* Read data immediately following the PC */
+#ifdef GWENESIS_MCD
+/* Mega-CD: a 1M-mode Word-RAM bank seen directly is handlers only (no base): code there is read through them */
+static inline uint m68k_read_immediate_16_mcd(uint address) {
+  cpu_memory_map *m_ = &m68ki_cpu.memory_map[(address >> 16) & 0xff];
+  return m_->base ? *(uint16 *)(m_->base + (address & 0xffff)) : m_->read16(address & 0xffffff);
+}
+#define m68k_read_immediate_16(address) m68k_read_immediate_16_mcd(address)
+#else
 #define m68k_read_immediate_16(address) *(uint16 *)(m68ki_cpu.memory_map[((address)>>16)&0xff].base + ((address) & 0xffff))
+#endif
 #define m68k_read_immediate_32(address) (m68k_read_immediate_16(address) << 16) | (m68k_read_immediate_16(address+2))
 
 /* Read data relative to the PC */
+#ifdef GWENESIS_MCD
+#define m68k_read_pcrelative_8(address)  (m68ki_cpu.memory_map[((address)>>16)&0xff].base ? READ_BYTE(m68ki_cpu.memory_map[((address)>>16)&0xff].base, (address) & 0xffff) : m68ki_cpu.memory_map[((address)>>16)&0xff].read8((address) & 0xffffff))
+#else
 #define m68k_read_pcrelative_8(address)  READ_BYTE(m68ki_cpu.memory_map[((address)>>16)&0xff].base, (address) & 0xffff)
+#endif
 
 #define m68k_read_pcrelative_16(address) m68k_read_immediate_16(address)
 #define m68k_read_pcrelative_32(address) m68k_read_immediate_32(address)

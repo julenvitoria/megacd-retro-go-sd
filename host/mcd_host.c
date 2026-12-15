@@ -79,14 +79,23 @@ static void run_cpus_to(unsigned target) {
     m68k_run((int)target);
     z80_run((int)target);
 }
+/* The Mega-CD's memories (mcd.h): on a PC, plain arrays. Word RAM is two
+ * 128 KB blocks; wram_copy() puts it back together for the debug dumps. */
+static unsigned char mcd_prg[0x80000], mcd_wram[2][0x20000], mcd_pcm[0x10000];
+static const unsigned char *wram_copy(void)
+{
+    static unsigned char w[0x40000];
+    memcpy(w, mcd_wram[0], 0x20000); memcpy(w + 0x20000, mcd_wram[1], 0x20000);
+    return w;
+}
+
 /* to the end of a line: with the Mega-CD, both 68000s */
 #ifdef MCD_WATCH
 int mcd_watch_frame;
 #endif
 static void run_line_to(unsigned target) {
 #ifdef MCD_WATCH
-    extern unsigned char *mcd_word_ram_2m(void);
-    static uint32_t prev; uint32_t *w = (uint32_t *)(mcd_word_ram_2m() + MCD_WATCH);
+    static uint32_t prev; uint32_t *w = (uint32_t *)&mcd_wram[(MCD_WATCH) >> 17][(MCD_WATCH) & 0x1ffff];
     if (mcd) mcd_line(target); else m68k_run((int)target);
     if (*w != prev) {
         fprintf(stderr, "WATCH f%d line %d: %08x -> %08x main pc=%06x sub pc=%06x\n", mcd_watch_frame, scan_line, prev, *w,
@@ -233,7 +242,8 @@ int main(int argc, char **argv) {
     load_cartridge();
     power_on();
     if (mcd) {
-        mcd_init(ROM_DATA, mode_pal, mode_pal ? GWENESIS_AUDIO_FREQ_PAL : GWENESIS_AUDIO_FREQ_NTSC);
+        mcd_mem_t mem = { ROM_DATA, mcd_prg, { mcd_wram[0], mcd_wram[1] }, mcd_pcm };
+        mcd_init(&mem, mode_pal, mode_pal ? GWENESIS_AUDIO_FREQ_PAL : GWENESIS_AUDIO_FREQ_NTSC);
         if (strcmp(argv[1], "-")) {
             int r = mcd_load_cd(argv[1]);
             fprintf(stderr, "disc %s: %d\n", argv[1], r);
@@ -270,8 +280,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "PCF main=%06x sub=%06x a0=%x d0=%x\n", m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC),
                     s68k_get_reg(M68K_REG_A0), s68k_get_reg(M68K_REG_D0));
         if (mcd && getenv("MCD_FHASH")) {
-            extern unsigned char *mcd_word_ram_2m(void);
-            const unsigned char *w = mcd_word_ram_2m(); uint32_t h = 2166136261u;
+            const unsigned char *w = wram_copy(); uint32_t h = 2166136261u;
             for (int i = 0; i < 0x40000; i++) h = (h ^ w[i]) * 16777619u;
             fprintf(stderr, "FHASH wr=%08x\n", h);
             if (getenv("MCD_WDUMP") && fr + 1 == atoi(getenv("MCD_WDUMP_AT"))) {
@@ -357,8 +366,7 @@ void error(char *fmt, ...)
   if (strstr(buffer, "register A12003") || strstr(buffer, "register FF8003")) {
     /* word RAM / PRG-RAM fingerprints at each swap (same as the GPGX debug build) */
     extern unsigned char *mcd_prg_ram(void);
-    extern unsigned char *mcd_word_ram_2m(void);
-    const unsigned char *w = mcd_word_ram_2m(), *p = mcd_prg_ram();
+    const unsigned char *w = wram_copy(), *p = mcd_prg_ram();
     uint32_t h = 2166136261u, g = 2166136261u;
     for (int i = 0; i < 0x40000; i++) h = (h ^ w[i]) * 16777619u;
     for (int i = 0; i < 0x80000; i++) g = (g ^ p[i]) * 16777619u;
