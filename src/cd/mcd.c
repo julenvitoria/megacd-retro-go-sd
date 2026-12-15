@@ -83,9 +83,9 @@ void mcd_init(const mcd_mem_t *mem, int pal, int samplerate)
   scd_init();
 
   /* PCM and CD-DA output, resampled to the YM2612's rate (GPGX system.c) */
-  /* (50 ms: a frame is 17-20 ms) */
-  if (!snd.blips[1]) snd.blips[1] = blip_new(samplerate / 20);
-  if (!snd.blips[2]) snd.blips[2] = blip_new(samplerate / 20);
+  /* (25 ms: a frame is 17-20 ms; 10.5 KB less each than 50 ms, which the console did not have) */
+  if (!snd.blips[1]) snd.blips[1] = blip_new(samplerate / 40);
+  if (!snd.blips[2]) snd.blips[2] = blip_new(samplerate / 40);
   pcm_init((double)SCD_CLOCK, samplerate);
   cdd_init(samplerate);
   mcd_bram_check();

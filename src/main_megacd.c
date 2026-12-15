@@ -41,6 +41,7 @@
 #include "gwenesis_io.h"
 #include "gwenesis_vdp.h"
 #include "mcd.h"
+#include "mcd_blip.h"
 
 #include "gw_core_bridge.h"
 #include "md_i18n.h"
@@ -455,6 +456,13 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
   power_on();
   mcd_init(&mem, mode_pal, gwenesis_audio_freq);
   megacd_memory_report();
+  {
+    extern t_snd snd;
+    if (!snd.blips[1] || !snd.blips[2]) {   /* without them the reset faults */
+      printf("MEGACD: not enough memory for the sound buffers\n");
+      return 0;
+    }
+  }
   reset_emulation();
   mcd_reset();
   hint_counter = 0xff;
