@@ -18,7 +18,9 @@ work in progress: see what is missing below.
   have its own folder.
 - **The buttons:** B is the pad's A, A is its B and GAME is START. C is START on
   the Zelda console and PAUSE/SET on the Mario one, where the menu opens with
-  TIME.
+  TIME. "keys: A-B-C", in the menu's options, changes them for every game.
+- **Japanese games:** the Japanese BIOS 1.00 does not start them by itself.
+  Press START at the title, then a button with the arrow on "CD-ROM".
 
 ### Saved games
 

@@ -176,6 +176,47 @@ static void megacd_memory_report(void)
 /* input, sound                                                        */
 /* ------------------------------------------------------------------ */
 
+/* "Keys: A-B-C" in the pause menu, as in gwenesis: which buttons are the pad's
+   A, B and C. 0 = B, 1 = A, 2 = the third one (START on the Zelda console,
+   PAUSE/SET on the Mario one). One choice for every game, kept on the card. */
+#define KEYS_FILE "/data/megacd/keys.bin"
+#define KEYS_N 6
+static const uint8_t keys_map[KEYS_N][3] = { {0,1,2}, {1,0,2}, {0,2,1}, {1,2,0}, {2,1,0}, {2,0,1} };
+static uint8_t keys_now, keys_saved;
+static char keys_str[12];
+
+static void megacd_keys_load(void)
+{
+  FILE *f = fopen(KEYS_FILE, "rb");
+  uint8_t k;
+  if (!f) return;
+  if (fread(&k, 1, 1, f) == 1 && k < KEYS_N) keys_now = keys_saved = k;
+  fclose(f);
+}
+
+/* after the menu, not at every press in it */
+static void megacd_keys_save(void)
+{
+  if (keys_now == keys_saved) return;
+  keys_saved = keys_now;                       /* (tried once: no card, no loop) */
+  rg_storage_mkdir("/data/megacd");
+  FILE *f = fopen(KEYS_FILE, "wb");
+  if (!f) return;
+  fwrite(&keys_now, 1, 1, f);
+  fclose(f);
+}
+
+static bool megacd_submenu_keys(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
+{
+  (void)repeat;
+  if (event == ODROID_DIALOG_PREV) keys_now = (keys_now + KEYS_N - 1) % KEYS_N;
+  if (event == ODROID_DIALOG_NEXT) keys_now = (keys_now + 1) % KEYS_N;
+  const char *name[3] = { "B", "A", isZelda ? "START" : "PAUSE" };
+  const uint8_t *k = keys_map[keys_now];
+  snprintf(option->value, sizeof keys_str, "%s-%s-%s", name[k[0]], name[k[1]], name[k[2]]);
+  return event == ODROID_DIALOG_ENTER;
+}
+
 void gwenesis_io_get_buttons(void)
 {
   odroid_gamepad_state_t host_joystick;
@@ -185,7 +226,8 @@ void gwenesis_io_get_buttons(void)
   } else {
     if (host_joystick.values[ODROID_INPUT_SELECT]) return;
   }
-  int c = isZelda ? ODROID_INPUT_X : ODROID_INPUT_VOLUME;
+  const int key[3] = { ODROID_INPUT_B, ODROID_INPUT_A, isZelda ? ODROID_INPUT_X : ODROID_INPUT_VOLUME };
+  const uint8_t *k = keys_map[keys_now];
 #ifdef MCD_HUD
   {   /* scripted START, as host/mcd_host MCD_REPEAT=start:1620:180:4500 (press = 6 frames) */
     extern unsigned mcd_emu_frame;
@@ -197,9 +239,9 @@ void gwenesis_io_get_buttons(void)
                       host_joystick.values[ODROID_INPUT_DOWN] << PAD_DOWN |
                       host_joystick.values[ODROID_INPUT_LEFT] << PAD_LEFT |
                       host_joystick.values[ODROID_INPUT_RIGHT] << PAD_RIGHT |
-                      host_joystick.values[ODROID_INPUT_B] << PAD_A |
-                      host_joystick.values[ODROID_INPUT_A] << PAD_B |
-                      host_joystick.values[c] << PAD_C |
+                      host_joystick.values[key[k[0]]] << PAD_A |
+                      host_joystick.values[key[k[1]]] << PAD_B |
+                      host_joystick.values[key[k[2]]] << PAD_C |
                       host_joystick.values[ODROID_INPUT_START] << PAD_S);
 }
 
@@ -945,6 +987,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
   skip_first_vint = 1;
 
   disc_look();
+  megacd_keys_load();
 
   /* only now: the dialog takes memory that the sound buffers need */
   if (bios_unknown) megacd_notice(gw_i18n(md_bios_unknown), bios_path);
@@ -965,6 +1008,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     }
     odroid_dialog_choice_t options[] = {
       {300, gw_i18n(md_i18n_reset), NULL, 1, &megacd_submenu_reset},
+      {303, gw_i18n(md_i18n_keydefine), keys_str, 1, &megacd_submenu_keys},
 #ifdef MCD_PROF
       {301, "Profiler", prof_str, 1, &megacd_submenu_prof},
 #endif
@@ -975,6 +1019,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
       options[n - 2] = options[n - 1];
     }
     common_emu_input_loop(&joystick, options, &megacd_repaint);
+    megacd_keys_save();
     common_emu_input_loop_handle_turbo(&joystick);
     /* a frame is drawn or skipped (no VDP lines, no swap) to keep up with
        the sound */
