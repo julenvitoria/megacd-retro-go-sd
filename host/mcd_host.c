@@ -305,6 +305,11 @@ int main(int argc, char **argv) {
         extern unsigned char *VRAM;
         static unsigned char vram[0x10000];
         VRAM = vram;
+        {   /* the core gives it what AHB has left */
+            static unsigned int queue[4096];
+            int n = getenv("MCD_QUEUE") ? atoi(getenv("MCD_QUEUE")) : 640;
+            if (n > 2 && n <= 4096) gwenesis_vdp_set_queue(queue, n);
+        }
     }
     load_cartridge();
     power_on();

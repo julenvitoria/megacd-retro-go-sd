@@ -164,6 +164,17 @@ static bool megacd_memory(void)
   return true;
 }
 
+/* What nobody took: the words written to the VRAM while lines wait to be drawn */
+static void megacd_vdp_queue(void)
+{
+  size_t size = ahb_get_free_size() & ~7u;
+  if (size < 1024 + 256) return;
+  size -= 1024;
+  if (size > 4096) size = 4096;
+  void *room = ahb_calloc(1, size);
+  if (room) gwenesis_vdp_set_queue(room, (int)(size / 4));
+}
+
 static void megacd_memory_report(void)
 {
   printf("MEGACD: bytes left: RAM_EMU %u, AHB %u, DTCM %u, bonus %u, SRD %u, ITCM %u\n",
@@ -974,6 +985,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
   { extern uint32_t mcd_xip_delta; printf("MEGACD: xip delta %08lx\n", (unsigned long)mcd_xip_delta); }
   power_on();
   mcd_init(&mem, mode_pal, gwenesis_audio_freq);
+  megacd_vdp_queue();
   megacd_memory_report();
   {
     extern t_snd snd;
