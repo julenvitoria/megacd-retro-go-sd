@@ -691,6 +691,14 @@ static void megacd_bram_save(void)
   mcd_bram_written = ok ? 0 : 255;             /* again in four seconds */
 }
 
+/* on leaving or sleeping. The card is switched off then, and the files that
+   were open are no good after it: the disc's is opened again when it is read. */
+static void megacd_before_sleep(void)
+{
+  megacd_bram_save();
+  mcd_stream_release();
+}
+
 /* ---- the backup RAM cartridge (src/cd/cd_cart.c) ----
  * A file beside the game's saves: ".cart" instead of ".sram". The pause menu
  * puts it (a new one, or the one that was taken out) and takes it out
@@ -1011,7 +1019,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 
   odroid_system_init(APPID_CORE, GWENESIS_AUDIO_FREQ_NTSC);
   odroid_system_emu_init(&megacd_load, &megacd_save, &megacd_screenshot, NULL,
-                         &megacd_sleep_wake_up, &megacd_bram_save, NULL);
+                         &megacd_sleep_wake_up, &megacd_before_sleep, NULL);
 
   if (start_paused) {
     common_emu_state.pause_after_frames = 2;
