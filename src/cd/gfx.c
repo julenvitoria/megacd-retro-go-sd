@@ -353,53 +353,11 @@ void cell_ram_1_write8(unsigned int address, unsigned int data)
 
 void gfx_init(void)
 {
-  int i;
-  uint8 mask, row, col, temp;
-
   memset(&gfx, 0, sizeof(gfx_t));
 
-  /* GW_MCD: the cell image offsets and the priority modes are computed
-   * (gfx_cell_offset, gfx_prio): their tables took 320K */
-
-  /* Initialize cell lookup table             */
-  /* table entry = yyxxshrr (8 bits)          */
-  /* with: yy = cell row (0-3)                */
-  /*       xx = cell column (0-3)             */
-  /*        s = stamp size (0=16x16, 1=32x32) */
-  /*      hrr = HFLIP & ROTATION bits         */
-  for (i=0; i<0x100; i++)
-  {
-    /* one stamp = 2x2 cells (16x16) or 4x4 cells (32x32) */
-    mask = (i & 8) ? 3 : 1;
-    row = (i >> 6) & mask;
-    col = (i >> 4) & mask;
-
-    if (i & 4) { col = col ^ mask; }  /* HFLIP (always first)  */ 
-    if (i & 2) { col = col ^ mask; row = row ^ mask; }  /* ROLL1 */
-    if (i & 1) { temp = col; col = row ^ mask; row = temp; }  /* ROLL0  */
-
-    /* cell offset (0-3 or 0-15) */
-    gfx.lut_cell[i] = row + col * (mask + 1);
-  }
-
-  /* Initialize pixel lookup table      */
-  /* table entry = yyyxxxhrr (9 bits)   */
-  /* with:  yyy = pixel row  (0-7)      */
-  /*        xxx = pixel column (0-7)    */
-  /*        hrr = HFLIP & ROTATION bits */
-  for (i=0; i<0x200; i++)
-  {
-    /* one cell = 8x8 pixels */
-    row = (i >> 6) & 7;
-    col = (i >> 3) & 7;
-
-    if (i & 4) { col = col ^ 7; }   /* HFLIP (always first) */ 
-    if (i & 2) { col = col ^ 7; row = row ^ 7; }  /* ROLL1 */
-    if (i & 1) { temp = col; col = row ^ 7; row = temp; } /* ROLL0 */
-
-    /* pixel offset (0-63) */
-    gfx.lut_pixel[i] = col + row * 8;
-  }
+  /* GW_MCD: the cell image offsets, the priority modes (gfx_cell_offset,
+   * gfx_prio: their tables took 320K) and the pixels of the turned stamps
+   * (gfx_render) are computed */
 }
 
 void gfx_reset(void)
@@ -454,12 +412,26 @@ int gfx_context_load(uint8 *state)
   return bufferptr;
 }
 
-/* GW_MCD: the registers and the tables' addresses are read once per line (a
- * byte written to the Word-RAM could be any of them for the compiler, which
- * read them again for every dot), and the code is in fast RAM */
+/* GW_MCD: a line of dots, written again to go by runs: the dots of a cell of
+ * the image buffer (8, one 32-bit word) that come from the same stamp. The
+ * stamp is looked up and turned once per run: turning it is turning the
+ * position in it and the step. In fast RAM. */
 #ifndef GFX_FAST_CODE
 #define GFX_FAST_CODE
 #endif
+#ifdef LSB_FIRST
+#define GFX_DOTS(w) (((w) >> 16) | ((w) << 16))   /* 8 dots, the first one on top <-> 2 words in memory */
+#else
+#define GFX_DOTS(w) (w)
+#endif
+/* $F for each non-zero dot */
+static inline uint32 gfx_dots_set(uint32 w)
+{
+  w |= w >> 2;
+  w |= w >> 1;
+  return (w & 0x11111111) * 15;
+}
+
 static GFX_FAST_CODE void gfx_render(uint32 bufferIndex, uint32 width)
 {
   const unsigned int mode = scd.regs[0x58>>1].byte.l;
@@ -467,7 +439,6 @@ static GFX_FAST_CODE void gfx_render(uint32 bufferIndex, uint32 width)
 
   /* bits [1:0] of 32x32 pixels stamp index are masked (see Chuck Rock II - Son of Chuck) */
   const uint32 stamp_mask = (mode & 0x02) ? 0x7fc : 0x7ff;
-  const uint32 stamp_size = (mode & 0x02) << 2;
 
   /* pixel map start position for current line (13.3 format converted to 13.11) */
   /* (GW_MCD: the trace vector is 8-aligned, so its 4 words are in the same 128K block) */
@@ -476,94 +447,137 @@ static GFX_FAST_CODE void gfx_render(uint32 bufferIndex, uint32 width)
   uint32 ypos = trace[1] << 8;
 
   /* pixel map offset values for current line (5.11 format) */
-  const uint32 xoffset = (int16) trace[2];
-  const uint32 yoffset = (int16) trace[3];
+  const int32 xoffset = (int16) trace[2];
+  const int32 yoffset = (int16) trace[3];
 
   /* stamp map table (GW_MCD: aligned on its size, at most 128K: in one block) */
   const uint16 *map = (uint16 *)WRAM_P(gfx.mapOff);
 
   uint8 *const wram[2] = { scd.wram[0], scd.wram[1] };
-  const uint8 *const lut_cell = gfx.lut_cell;
-  const uint8 *const lut_pixel = gfx.lut_pixel;
   const uint32 dotMask = gfx.dotMask;
   /* stamp map repeated, or 24-bit range */
   const uint32 range = (mode & 0x01) ? dotMask : 0xffffff;
   const unsigned int stampShift = gfx.stampShift;
   const unsigned int mapShift = gfx.mapShift;
-  const unsigned int bufferOffset = gfx.bufferOffset;
+  const uint32 stampMax = (1 << stampShift) - 1;
+  unsigned int run = 8;
 
   /* next trace vector, with address overflow */
   gfx.traceOff = (gfx.traceOff + 8) & 0x3fff8;
 
-  /* process all dots */
-  while (width--)
+  while (width)
   {
-    unsigned int pixel_in, pixel_out = 0;   /* 0 outside the stamp map and for stamp 0 */
-    uint8 *out;
+    const unsigned int first = bufferIndex & 7;
+    const unsigned int count = (width < 8 - first) ? width : 8 - first;
+    unsigned int left = count;
+    uint32 dots = 0;
 
-    xpos &= range;
-    ypos &= range;
-
-    /* check if pixel is inside stamp map */
-    if (!((xpos | ypos) & ~dotMask))
+    do
     {
-      /* read stamp map table data */
-      uint32 stamp_data = map[(xpos >> stampShift) | ((ypos >> stampShift) << mapShift)];
+      unsigned int n;
+      uint32 stamp_data = 0, stamp_index = 0;
 
-      /* stamp generator base index                                     */
-      /* sss ssssssss ccyyyxxx (16x16) or sss sssssscc ccyyyxxx (32x32) */
-      /* with:  s = stamp number (1 stamp = 16x16 or 32x32 pixels)      */
-      /*        c = cell offset  (0-3 for 16x16, 0-15 for 32x32)        */
-      /*      yyy = line offset  (0-7)                                  */
-      /*      xxx = pixel offset (0-7)                                  */
-      uint32 stamp_index = (stamp_data & stamp_mask) << 8;
+      xpos &= range;
+      ypos &= range;
 
-      if (stamp_index)
+      /* dots in the same stamp: as many as the run before, or twice */
+      n = (run < left) ? run : left;
+      while ((n > 1) && (((xpos ^ (xpos + (n - 1) * xoffset)) | (ypos ^ (ypos + (n - 1) * yoffset))) >> stampShift))
+        n >>= 1;
+      run = n * 2;
+      left -= n;
+
+      /* 0 outside the stamp map and for stamp 0 */
+      if (!((xpos | ypos) & ~dotMask))
       {
-        /* extract HFLIP & ROTATION bits */
-        stamp_data >>= 13;
+        /* read stamp map table data */
+        stamp_data = map[(xpos >> stampShift) | ((ypos >> stampShift) << mapShift)];
 
-        /* cell offset (0-3 or 0-15)                             */
-        /* table entry = yyxxshrr (8 bits)                       */
-        /* with: yy = cell row  (0-3) = (ypos >> (11 + 3)) & 3   */
-        /*       xx = cell column (0-3) = (xpos >> (11 + 3)) & 3 */
-        /*        s = stamp size (0=16x16, 1=32x32)              */
-        /*      hrr = HFLIP & ROTATION bits                      */
-        stamp_index |= lut_cell[stamp_data | stamp_size | ((ypos >> 8) & 0xc0) | ((xpos >> 10) & 0x30)] << 6;
+        /* stamp generator base index                                     */
+        /* sss ssssssss ccyyyxxx (16x16) or sss sssssscc ccyyyxxx (32x32) */
+        /* with:  s = stamp number (1 stamp = 16x16 or 32x32 pixels)      */
+        /*        c = cell offset  (0-3 for 16x16, 0-15 for 32x32)        */
+        /*      yyy = line offset  (0-7)                                  */
+        /*      xxx = pixel offset (0-7)                                  */
+        stamp_index = (stamp_data & stamp_mask) << 8;
+      }
 
-        /* pixel  offset (0-63)                              */
-        /* table entry = yyyxxxhrr (9 bits)                  */
-        /* with: yyy = pixel row  (0-7) = (ypos >> 11) & 7   */
-        /*       xxx = pixel column (0-7) = (xpos >> 11) & 7 */
-        /*       hrr = HFLIP & ROTATION bits                 */
-        stamp_index |= lut_pixel[stamp_data | ((xpos >> 8) & 0x38) | ((ypos >> 5) & 0x1c0)];
+      if (!stamp_index)
+      {
+        dots = (n == 8) ? 0 : dots << (n * 4);
+        xpos += n * xoffset;
+        ypos += n * yoffset;
+      }
+      else
+      {
+        const uint8 *const stamp = wram[stamp_index >> 18] + ((stamp_index >> 1) & 0x1ffff);
+        uint32 x = xpos & stampMax, y = ypos & stampMax;
+        int32 dx = xoffset, dy = yoffset;
 
-        /* read pixel pair (2 pixels/byte), extract left or right pixel */
-        pixel_out = READ_BYTE(wram[stamp_index >> 18], (stamp_index >> 1) & 0x1ffff);
-        pixel_out = (stamp_index & 1) ? (pixel_out & 0x0f) : (pixel_out >> 4);
+        xpos += n * xoffset;
+        ypos += n * yoffset;
+
+        if (stamp_data & 0x8000) { x = stampMax - x; dx = -dx; }       /* HFLIP (always first) */
+        if (stamp_data & 0x4000) { x = stampMax - x; dx = -dx; y = stampMax - y; dy = -dy; }  /* ROLL1 */
+        if (stamp_data & 0x2000)                                       /* ROLL0 */
+        {
+          const uint32 x0 = x;
+          const int32 dx0 = dx;
+          x = stampMax - y; dx = -dy;
+          y = x0; dy = dx0;
+        }
+
+        do
+        {
+          /* cells go down, then right */
+          const uint32 col = x >> 11;
+          const uint32 index = ((y >> 11) << 3) + (col & 7) + ((col >> 3) << (stampShift - 8));
+          const uint32 pair = READ_BYTE(stamp, index >> 1);
+
+          /* read pixel pair (2 pixels/byte), extract left or right pixel */
+          dots = (dots << 4) | ((index & 1) ? (pair & 0x0f) : (pair >> 4));
+          x += dx;
+          y += dy;
+        }
+        while (--n);
+      }
+    }
+    while (left);
+
+    /* the dots to the image buffer */
+    {
+      const uint32 o = (bufferIndex >> 1) & 0x3fffc;
+      uint32 *const out = (uint32 *)(wram[o >> 17] + (o & 0x1ffff));
+      uint32 mask = ~(uint32)0;
+
+      if (count != 8)
+      {
+        const unsigned int shift = (8 - first - count) * 4;
+        dots <<= shift;
+        mask = (((uint32)1 << (count * 4)) - 1) << shift;
+      }
+
+      /* priority mode */
+      if (prio)
+      {
+        if (prio == 1) mask &= ~gfx_dots_set(GFX_DOTS(*out));   /* underwrite: non-zero pixels already there stay */
+        else if (prio == 2) mask &= gfx_dots_set(dots);         /* overwrite: zero pixels are not written */
+        else mask = 0;                                          /* invalid */
+      }
+
+      if (mask == ~(uint32)0)
+        *out = GFX_DOTS(dots);
+      else
+      {
+        dots = (dots ^ GFX_DOTS(*out)) & mask;
+        *out ^= GFX_DOTS(dots);
       }
     }
 
-    /* read out paired pixel data, update left or right pixel */
-    {
-      uint32 o = (bufferIndex >> 1) & 0x3ffff;
-      out = wram[o >> 17];
-      o &= 0x1ffff;
-      pixel_in = READ_BYTE(out, o);
-      if (bufferIndex & 1) pixel_out |= pixel_in & 0xf0;
-      else pixel_out = (pixel_out << 4) | (pixel_in & 0x0f);
-
-      /* priority mode write to image buffer */
-      if (prio) pixel_out = gfx_prio(prio, pixel_in, pixel_out);
-      WRITE_BYTE(out, o, pixel_out);
-    }
-
-    /* next pixel, or next cell: increment image buffer offset by one column (minus 7 pixels) */
-    bufferIndex += ((bufferIndex & 7) != 7) ? 1 : bufferOffset;
-
-    /* increment pixel position */
-    xpos += xoffset;
-    ypos += yoffset;
+    /* next cell: image buffer offset by one column */
+    bufferIndex += count;
+    if (first + count == 8) bufferIndex += gfx.bufferOffset - 1;
+    width -= count;
   }
 }
 

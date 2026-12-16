@@ -51,9 +51,8 @@ typedef struct
   uint8 mapShift;                   /* stamp map table shift value (related to stamp map size) */
   uint16 bufferOffset;              /* image buffer column offset */
   uint32 bufferStart;               /* image buffer start index */
-  /* GW_MCD: no lut_offset (64K) nor lut_prio (256K): computed (gfx.c) */
-  uint8 lut_pixel[0x200];           /* Graphics operation dot offset lookup table */
-  uint8 lut_cell[0x100];            /* Graphics operation stamp offset lookup table */
+  /* GW_MCD: no lut_offset (64K) nor lut_prio (256K),
+     lut_pixel and lut_cell: computed (gfx.c) */
 } gfx_t;
 
 
