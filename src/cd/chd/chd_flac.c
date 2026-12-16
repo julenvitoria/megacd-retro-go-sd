@@ -63,6 +63,51 @@ static inline __attribute__((always_inline)) void put(int16_t *out, int32_t v, i
   }
 }
 
+/* run samples of a partition, k its Rice parameter (up to 31). The sums fit in 32
+ * bits: this is nearly all of the music's cost. */
+static __attribute__((noinline)) int16_t *samples(br_t *b, int k, int run, int32_t *restrict h, const int32_t *restrict coef,
+    int order, int shift, int second, int16_t *restrict out, int how)
+{
+  br_t r = *b;                         /* (in registers) */
+  for (; run; run--, out += 2, h++)
+  {
+    fill(&r);
+    uint32_t top = (uint32_t)(r.bits >> 32), u;
+    int z = top ? __builtin_clz(top) : 32, used = z + 1 + k;
+    if (used <= 32 && z < 31)
+    {
+      u = z << k | (k ? (top << (z + 1)) >> (32 - k) : 0);
+      r.bits <<= used;
+      r.have -= used;
+    }
+    else { u = unary(&r); u = u << k | get(&r, k); }
+    int32_t e = (int32_t)(u >> 1) ^ -(int32_t)(u & 1), v;
+    int32_t sum = 0;
+    switch (order)
+    {
+      default: for (int j = order; j > 12; j--) sum += coef[j - 1] * h[-j]; /* fall through */
+      case 12: sum += coef[11] * h[-12]; /* fall through */
+      case 11: sum += coef[10] * h[-11]; /* fall through */
+      case 10: sum += coef[9] * h[-10]; /* fall through */
+      case 9: sum += coef[8] * h[-9]; /* fall through */
+      case 8: sum += coef[7] * h[-8]; /* fall through */
+      case 7: sum += coef[6] * h[-7]; /* fall through */
+      case 6: sum += coef[5] * h[-6]; /* fall through */
+      case 5: sum += coef[4] * h[-5]; /* fall through */
+      case 4: sum += coef[3] * h[-4]; /* fall through */
+      case 3: sum += coef[2] * h[-3]; /* fall through */
+      case 2: sum += coef[1] * h[-2]; /* fall through */
+      case 1: sum += coef[0] * h[-1]; /* fall through */
+      case 0: ;
+    }
+    v = e + (sum >> shift);
+    *h = v;
+    put(out, v, second, how);
+  }
+  *b = r;
+  return out;
+}
+
 static int subframe(br_t *b, int depth, int n, int32_t *restrict hist, int second, int16_t *restrict out, int how)
 {
   int type, wasted = 0, order, shift = 0, i;
@@ -102,6 +147,11 @@ static int subframe(br_t *b, int depth, int n, int32_t *restrict hist, int secon
     for (i = 0; i < order; i++) coef[i] = get_signed(b, prec);
   }
 
+  /* do the sums fit in 32 bits? */
+  uint32_t most = 0;
+  for (i = 0; i < order; i++) most += coef[i] < 0 ? -coef[i] : coef[i];
+  int wide = wasted || ((uint64_t)most << (depth - 1)) > 0x7FFFFFFF;
+
   int method = get(b, 2), parts = get(b, 4), bits = method ? 5 : 4, esc = method ? 31 : 15;
   if (method > 1) return -1;
   for (int p = 0; p < 1 << parts; p++)
@@ -114,6 +164,12 @@ static int subframe(br_t *b, int depth, int n, int32_t *restrict hist, int secon
       if (h >= limit) { memcpy(hist, h - 32, 128); h = hist + 32; }
       int run = limit - h < count ? (int)(limit - h) : count;
       count -= run;
+      if (k >= 0 && !wide)
+      {
+        out = samples(b, k, run, h, coef, order, shift, second, out, how);
+        h += run;
+        continue;
+      }
       for (; run; run--, out += 2, h++)
       {
         int32_t r;
