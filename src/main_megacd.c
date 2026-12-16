@@ -662,7 +662,7 @@ static void megacd_bram_load(void)
     if (!bram_read(path)) memset(mcd_bram(), 0, BRAM_SIZE);
   }
   mcd_bram_check();
-  mcd_bram_written = 0;
+  mcd_bram_written = mcd_bram_drive = 0;
   bram_loaded = true;
 }
 
@@ -689,12 +689,14 @@ static void megacd_bram_save(void)
   }
   printf("MEGACD: saves %s: %s, %lu ms\n", path, ok ? "written" : "NOT WRITTEN", (unsigned long)(HAL_GetTick() - t));
   mcd_bram_written = ok ? 0 : 255;             /* again in four seconds */
+  if (ok) mcd_bram_drive = 0;
 }
 
 /* on leaving or sleeping. The card is switched off then, and the files that
    were open are no good after it: the disc's is opened again when it is read. */
 static void megacd_before_sleep(void)
 {
+  if (mcd_bram_drive && !mcd_bram_written) mcd_bram_written = 1;
   megacd_bram_save();
   mcd_stream_release();
 }

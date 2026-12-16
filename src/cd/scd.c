@@ -424,6 +424,18 @@ static void word_ram_s68k_write_word(unsigned int address, unsigned int data)
 /* internal backup RAM (8KB)                                                */
 /*--------------------------------------------------------------------------*/
 unsigned char mcd_bram_written;                /* frames until it is saved (src/main_megacd.c) */
+unsigned char mcd_bram_drive;                  /* the BIOS's own bytes have changed */
+
+/* GW_MCD: the BIOS keeps in the first 16 bytes how the drive moves, and changes
+ * them in every game, some times a minute. They are not worth stopping the
+ * game to write to the card: they go with what it saves, or on leaving it. */
+static void bram_put(unsigned int at, unsigned char data)
+{
+  if (scd.bram[at] == data) return;
+  scd.bram[at] = data;
+  if (at < 16) mcd_bram_drive = 1;
+  else mcd_bram_written = 60;
+}
 
 static unsigned int bram_read_byte(unsigned int address)
 {
@@ -446,15 +458,13 @@ static void bram_write_byte(unsigned int address, unsigned int data)
   /* LSB only */
   if (address & 0x01)
   {
-    scd.bram[(address >> 1) & 0x1fff] = data;
-    mcd_bram_written = 60;
+    bram_put((address >> 1) & 0x1fff, data);
   }
 }
 
 static void bram_write_word(unsigned int address, unsigned int data)
 {
-  scd.bram[(address >> 1) & 0x1fff] = data & 0xff;
-  mcd_bram_written = 60;
+  bram_put((address >> 1) & 0x1fff, data & 0xff);
 }
 
 /*--------------------------------------------------------------------------*/

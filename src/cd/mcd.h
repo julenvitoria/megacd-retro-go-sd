@@ -34,6 +34,7 @@ void cd_cart_frame(void);             /* every frame: the same, a second after t
 void cd_cart_init(void);
 unsigned char *mcd_bram(void);         /* the 8 KB backup RAM */
 extern unsigned char mcd_bram_written; /* 60 at each write to it */
+extern unsigned char mcd_bram_drive;   /* 1: only in the BIOS's own bytes */
 
 /* the frame loop calls these instead of m68k_run (see mcd_host.c) */
 void mcd_frame_start(void);
