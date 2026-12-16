@@ -343,7 +343,85 @@ static uint8 ra[RA_SIZE] __attribute__((aligned(32)));
 static mcd_vfile *ra_v;
 static long ra_pos, ra_len;
 
-static FILE *chd_map_fp;               /* a .chd: its map, open apart */
+static FILE *chd_map_fp;               /* a .chd: its map, open apart if jumps are dear */
+
+/* To go back, even one sector, to a cluster before, FatFs follows those of the
+ * file from the first one: 0.1 ms for each MB if they are not all together.
+ * And a game that stops the drive goes back a little when it starts it again.
+ * So the cluster at 64 places of the disc's first file, the one with its data,
+ * is noted when it is opened, and before a jump the firmware's object of the
+ * open file is put at the nearest one, just as FatFs had left it there. That
+ * object is looked for in the firmware's memory by what it has to hold: not
+ * found, nothing of this is done. */
+#ifndef MCD_M7
+#include "ff.h"
+#define WAYMARKS 64
+static struct { mcd_vfile *v; FATFS *fs; uint32_t size, step, first, clust[WAYMARKS]; } way;
+static FIL *vf_fil;                    /* of vf_fp */
+
+static int vf_goes(FILE *f, FIL *o, uint32_t pos)
+{
+  f->_p = f->_bf._base;                /* (nothing of its buffer is of use) */
+  f->_r = 0;
+  return !fseek(f, (long)pos, SEEK_SET) && o->fptr == pos;
+}
+
+static FIL *fil_of(FILE *f, uint32_t size)
+{
+  for (uint8 *p = (uint8 *)0x30000000; p <= (uint8 *)0x30020000 - sizeof(FIL); p += 8)
+  {
+    FIL *o = (FIL *)p;
+    if (o->obj.objsize == size && vf_goes(f, o, 1024) && vf_goes(f, o, 512) && vf_goes(f, o, 1536)) return o;
+  }
+  return NULL;
+}
+
+static void way_make(mcd_vfile *v, uint32_t size)
+{
+  if (way.v || size < 4u << 20) return;
+  FIL *o = fil_of(vf_fp, size);
+  if (!o) return;
+  way.step = (size / WAYMARKS + 512) & ~511u;
+  for (uint32_t k = 1; k * way.step < size; k++)
+  {
+    if (!vf_goes(vf_fp, o, k * way.step)) return;
+    way.clust[k] = o->clust;
+  }
+  way.size = size;
+  way.first = o->obj.sclust;
+  way.fs = o->obj.fs;
+  way.v = v;
+  vf_fil = o;
+}
+
+/* 1: vf_fp is at pos */
+static int way_to(uint32_t pos)
+{
+  FIL *o = vf_fil;
+  if (!o || pos >= way.size) return 0;
+  if (o->obj.fs == way.fs && o->obj.objsize == way.size && o->obj.sclust == way.first)
+  {
+    uint32_t k = pos / way.step, now = (uint32_t)o->fptr, cluster = way.fs->csize * 512u;
+    if (k && ((pos - 1) / cluster < (now - 1) / cluster || (int32_t)(pos - now) > (int32_t)way.step))
+    {
+      o->fptr = k * way.step;
+      o->clust = way.clust[k];
+    }
+    if (vf_goes(vf_fp, o, pos)) return 1;
+  }
+  vf_fil = NULL;
+  return 0;
+}
+
+static void way_find(mcd_vfile *v) { if (v == way.v) vf_fil = fil_of(vf_fp, way.size); }
+static void way_forget(mcd_vfile *v) { if (v == way.v) way.v = NULL; }
+#else
+static void *vf_fil;
+static void way_make(mcd_vfile *v, uint32_t size) { (void)v; (void)size; }
+static int way_to(uint32_t pos) { (void)pos; return 0; }
+static void way_find(mcd_vfile *v) { (void)v; }
+static void way_forget(mcd_vfile *v) { (void)v; }
+#endif
 
 static void vf_close(void)
 {
@@ -351,6 +429,7 @@ static void vf_close(void)
   chd_map_fp = NULL;
   if (vf_fp) fclose(vf_fp);
   vf_fp = NULL;
+  vf_fil = NULL;
   vf_cur = NULL;
 }
 
@@ -373,7 +452,7 @@ static int vf_read(FILE *f, long pos, uint8 *dst, int n)
   f->_p = f->_bf._base = dst;
   f->_bf._size = n;
   f->_r = 0;
-  fseek(f, pos, SEEK_SET);
+  if (f != vf_fp || !way_to((uint32_t)pos)) fseek(f, pos, SEEK_SET);
   if (fread(&first, 1, 1, f) != 1) return 0;
   if (f->_p == dst + 1 && f->_r >= 0 && f->_r < n)
   {
@@ -388,6 +467,7 @@ static int vf_read(FILE *f, long pos, uint8 *dst, int n)
 
 int mcd_chd_io(int map, uint32_t pos, uint8_t *dst, int n)
 {
+  if (vf_fil) map = 0;
   if (map && !chd_map_fp && !(chd_map_fp = vf_open(vf_cur->name))) return 0;
   return vf_read(map ? chd_map_fp : vf_fp, (long)pos, dst, n);
 }
@@ -405,6 +485,7 @@ static void ra_fill(mcd_vfile *v, long pos)
     if (!vf_fp) return;
     vf_cur = v;
     vf_fp_pos = -1;
+    way_find(v);
   }
   if (v->chd)
   {
@@ -415,7 +496,7 @@ static void ra_fill(mcd_vfile *v, long pos)
     ra_v = v;
     return;
   }
-  if (vf_fp_pos != ra_pos) fseek(vf_fp, ra_pos, SEEK_SET);
+  if (vf_fp_pos != ra_pos && !way_to((uint32_t)ra_pos)) fseek(vf_fp, ra_pos, SEEK_SET);
   vf_fp_pos = -1;
   if (fread(&first, 1, 1, vf_fp) != 1) return;
   if (vf_fp->_p == ra + 1 && vf_fp->_r >= 0 && vf_fp->_r < RA_SIZE)
@@ -450,6 +531,7 @@ mcd_vfile *mcd_stream_open(const char *fname)
   memcpy(v->name, fname, n);
   vf_fp = f; vf_cur = v; vf_fp_pos = -1;
   ra_v = NULL;                               /* (fseek may have used it) */
+  way_make(v, (uint32_t)size);
   v->chd = !strcasecmp(fname + n - 5, ".chd");
   if (v->chd)
   {
@@ -510,6 +592,7 @@ void mcd_stream_release(void)
 int mcd_stream_close(mcd_vfile *v)
 {
   if (v && v == vf_cur) vf_close();
+  if (v) way_forget(v);
   return 0;
 }
 #endif
