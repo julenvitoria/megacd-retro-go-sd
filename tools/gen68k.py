@@ -518,7 +518,8 @@ def gen_bcc(g):
 # lowered its flag before the other one could look (Anett Futatabi's Word RAM
 # swap: the SUB-CPU ran 90 cycles more, and the game never started).
 POLL = ('ne', 'eq', 'mi', 'pl')
-VC_WAIT = ('hi', 'ls', 'cc', 'cs', 'ne')
+VC_WAIT = ('hi', 'ls', 'cc', 'cs', 'ne', 'gt', 'le', 'lt', 'ge')
+VC_WAIT_W = ('hi', 'ls', 'gt', 'le')         # a word: not the ones that turn on V == and H
 
 
 def gen_bcc_vcounter(g, c, cond):
@@ -526,7 +527,9 @@ def gen_bcc_vcounter(g, c, cond):
     for a line of the picture (Jaguar XJ220, to change the colour of the
     road's stripes: a fifth of the console's time). The V counter only changes
     with the line, and a run ends with the line or before: all the turns left
-    in the run at once but the last, with the same cycles."""
+    in the run at once but the last, with the same cycles. CMP.W reads the H
+    counter too, which does not matter when the low byte of Dn is 0
+    (SoulStar: CMP.W (A5),D0 / BGT with D0 = line << 8)."""
     h = g.new('b%s_s_vc' % cond)
     taken = h.lab()
     no = h.lab()
@@ -538,8 +541,14 @@ def gen_bcc_vcounter(g, c, cond):
     h.e('#if defined(CPU68K_IDLE_SKIP) && defined(GWENESIS_MCD)',
         'mrs r12, apsr',
         'cmp r6, #0', 'ble ' + no,
-        'ldrh r1, [r5]', 'and r2, r1, #7', 'movw r3, #0xF1F8', 'and r1, r1, r3',
-        'movw r3, #0xB010', 'cmp r1, r3', 'bne ' + no,
+        'ldrh r1, [r5]', 'movw r3, #0x%X' % (0xF1B8 if cond in VC_WAIT_W else 0xF1F8), 'and r3, r3, r1',
+        'movw r2, #0xB010', 'cmp r3, r2', 'bne ' + no)
+    if cond in VC_WAIT_W:
+        byte = h.lab()
+        h.e('tst r1, #0x40', 'beq ' + byte,
+            'ubfx r2, r1, #9, #3', 'ldrb r2, [r4, r2, lsl #2]', 'cmp r2, #0', 'bne ' + no,
+            byte + ':')
+    h.e('and r2, r1, #7',
         'add r2, r4, r2, lsl #2', 'ldr r2, [r2, #32]', 'lsl r2, r2, #8',
         'ldr r3, =0xC0000800', 'cmp r2, r3', 'bne ' + no,
         'ldr r1, =m68k + OFF_DAR_ABS', 'cmp r4, r1', 'bne ' + no,
