@@ -302,11 +302,13 @@ static void megacd_sound_submit(void)
   pcm_audio_set(muted ? 0 : common_emu_sound_get_volume(), 1);
   pcm_audio_enable(1);
   int16_t *mix = gwenesis_ym2612_buffer;
-  /* Mega Drive (x3 / 2 as mcd_host), then the PCM and CD audio on top. Muted
-   * too: this is what runs the PCM chip and plays the disc, and a game that
-   * waits for either (Silpheed's video) goes wrong if they stand still. */
+  /* Genesis Plus GX's levels (as mcd_host): the FM as it comes, less the 768 of
+   * the silent chip (its DAC's ladder), and the PSG at two thirds. Then the PCM
+   * and CD audio on top. Muted too: this is what runs the PCM chip and plays the
+   * disc, and a game that waits for either (Silpheed's video) goes wrong if they
+   * stand still. */
   for (unsigned i = 0; i < n; i++)
-    mix[i] = sat16((gwenesis_ym2612_buffer[i] + gwenesis_sn76489_buffer[i]) * 3 / 2);
+    mix[i] = sat16(gwenesis_ym2612_buffer[i] - 768 + gwenesis_sn76489_buffer[i] * 2 / 3);
   mcd_audio(mix, n);
   if (muted) memset(mix, 0, n * sizeof *mix);
   unsigned room = SND_RING - 1 - snd_stock(), h = snd_head;
