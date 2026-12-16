@@ -161,6 +161,9 @@ int chd_load(uint8_t *work)
   c->meta = big(0, 52, 4);
   if (logical_hi || map_hi || !c->codec[0] || big(0, 60, 4) != 2448 || !hunk || hunk % 2448) return CHD_BAD;
   if (hunk > 2 * 2448) return CHD_BIG_HUNKS;
+  for (int i = 0; i < 4; i++)          /* (Zstandard, "cdzs", is not here) */
+    if (c->codec[i] && c->codec[i] != TAG('c','d','l','z') && c->codec[i] != TAG('c','d','z','l') && c->codec[i] != TAG('c','d','f','l'))
+      return CHD_CODEC;
   c->sectors = hunk / 2448;
   c->bytes = c->sectors * 2352;
   uint32_t hunks = (logical + hunk - 1) / hunk;

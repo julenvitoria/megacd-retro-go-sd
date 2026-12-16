@@ -1,5 +1,6 @@
 /* A disc in one .chd file (MAME's format, version 5), for little memory: hunks
- * of one or two sectors, "chdman createcd -hs 4896". The disc is seen as one
+ * of one or two sectors, "chdman createcd -hs 4896 -c cdzl,cdfl" (LZMA is
+ * read too, but slow). The disc is seen as one
  * raw image, 2352 bytes a sector, music in little endian. */
 #ifndef CHD_FILE_H
 #define CHD_FILE_H
@@ -7,7 +8,7 @@
 
 #define CHD_WORK 8192          /* what a hunk is read and decoded in */
 
-enum { CHD_OK = 0, CHD_BAD = -1, CHD_BIG_HUNKS = -2, CHD_NO_MEMORY = -3 };
+enum { CHD_OK = 0, CHD_BAD = -1, CHD_BIG_HUNKS = -2, CHD_NO_MEMORY = -3, CHD_CODEC = -4 };
 int chd_load(uint8_t *work);   /* the .chd the functions below read; work: CHD_WORK bytes */
 void chd_unload(void);
 int chd_track(int track, char text[256]);   /* its metadata, or 0: "TRACK:1 TYPE:..." in order from 0 */

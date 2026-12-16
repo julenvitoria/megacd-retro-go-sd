@@ -32,9 +32,11 @@ no memory for the usual ones: they have to be made with small blocks,
 and one that was made otherwise is made again: `chdman extractcd` gives the
 `.cue` and the `.bin` back, then the line above. `chdman` comes with MAME
 (`mame-tools` on Debian and Ubuntu). With small blocks the file grows very
-little. `-c cdzl,cdfl` leaves LZMA out: it works too, but it is slow (Silpheed then
-loses up to 6 pictures in 100 in some places), and without it the file grows 3%. The saved games are kept by the name of the file, with its extension: those of
-`Game.cue` (`Game.cue.sram`) have to be renamed to `Game.chd.sram`.
+little. `-c cdzl,cdfl` leaves LZMA out: it works too, but it is slow (Silpheed
+then loses up to 6 pictures in 100 in some places), and without it the file
+grows 3%. `cdzs` (Zstandard) is not read. The saved games are kept by the name
+of the file, with its extension: those of `Game.cue` (`Game.cue.sram`) have to
+be renamed to `Game.chd.sram`.
 
 ### Saved games
 

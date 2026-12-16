@@ -1039,7 +1039,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
   printf("MEGACD: disc %s: %d, region %c\n", ACTIVE_FILE->path, disc, mcd_disc_region());
   const char *ext = strrchr(ACTIVE_FILE->path, '.');
   if (disc != 1 && ext && !strcasecmp(ext, ".chd")) {
-    megacd_notice(gw_i18n(md_chd_bad), "chdman createcd -hs 4896");
+    megacd_notice(gw_i18n(md_chd_bad), "chdman createcd -hs 4896 -c cdzl,cdfl");
     odroid_system_switch_app(0);
   }
   if (!megacd_load_bios(mcd_disc_region()))
