@@ -15,7 +15,6 @@
     *(.text.z80_sync)
     *(.text.RdZ80)
     *(.text.WrZ80)
-    *(.text.pcm_run)
     *(.text.gwenesis_SN76489_run)
     *(.text.gwenesis_SN76489_Write)
     *(.text.mmap_ram_read8)

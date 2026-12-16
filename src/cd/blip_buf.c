@@ -708,4 +708,25 @@ void blip_add_delta_fast( blip_t* m, unsigned time, int delta )
 	out [7] += delta * delta_unit - delta2;
 	out [8] += delta2;
 }
+
+/* GW_MCD: n deltas at consecutive clocks, the same as n calls */
+void blip_add_deltas_fast( blip_t* m, unsigned time, const int *delta, int n )
+{
+	fixed_t const factor = m->factor;
+	fixed_t at = time * factor + m->offset;
+	buf_t* const buf = SAMPLES( m );
+	
+	for ( ; n > 0; n--, at += factor )
+	{
+		int d = *delta++;
+		if ( d )
+		{
+			unsigned fixed = (unsigned) (at >> pre_shift);
+			buf_t* out = buf + (fixed >> frac_bits);
+			int delta2 = d * (int) (fixed >> (frac_bits - delta_bits) & (delta_unit - 1));
+			out [7] += d * delta_unit - delta2;
+			out [8] += delta2;
+		}
+	}
+}
 #endif

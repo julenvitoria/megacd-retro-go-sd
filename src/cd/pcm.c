@@ -130,74 +130,94 @@ void pcm_run(unsigned int length)
   /* check if PCM chip is running */
   if (pcm.enabled)
   {
-    int i, j, l, r;
-  
-    /* generate PCM samples */
-    for (i=0; i<length; i++)
-    {
-      /* clear output */
-      l = r = 0;
+    /* GW_MCD: the same sums as GPGX, a channel at a time over a block of
+       samples instead of eight channels at a time over a sample (half the
+       time), and no step at all while no channel plays */
+    enum { BLOCK = 64 };
+    int mix[BLOCK][2], delta[BLOCK];
 
-      /* run eight PCM channels */
-      for (j=0; j<8; j++)
+    for (unsigned int done = 0; done < length; )
+    {
+      int i, n = length - done < BLOCK ? (int)(length - done) : BLOCK;
+
+      if (!pcm.status)
+      {
+        /* silence: one step, if anything */
+        if (prev_l | prev_r) blip_add_delta_fast(snd.blips[1], done, -prev_l, -prev_r);
+        prev_l = prev_r = 0;
+        break;
+      }
+
+      memset(mix, 0, n * sizeof mix[0]);
+      for (int j=0; j<8; j++)
       {
         /* check if channel is enabled */
-        if (pcm.status & (1 << j))
+        if (!(pcm.status & (1 << j))) continue;
+
+        chan_t *c = &pcm.chan[j];
+        uint32 addr = c->addr, fd = c->fd.w;
+        int ml = c->env * (c->pan & 0x0F), mr = c->env * (c->pan >> 4);
+
+        for (i=0; i<n; i++)
         {
           /* read from current WAVE RAM address */
-          short data = PCM_RAM((pcm.chan[j].addr >> 11) & 0xffff);
+          int data = PCM_RAM((addr >> 11) & 0xffff);
 
           /* loop data ? */
           if (data == 0xff)
           {
-            /* reset WAVE RAM address */
-            pcm.chan[j].addr = pcm.chan[j].ls.w << 11;
+            /* reset WAVE RAM address and read again */
+            addr = c->ls.w << 11;
+            data = PCM_RAM(c->ls.w);
 
-            /* read again from WAVE RAM address */
-            data = PCM_RAM(pcm.chan[j].ls.w);
+            /* infinite loop should not output any data */
+            if (data == 0xff) break;    /* (nor the rest of the block) */
           }
           else
           {
             /* increment WAVE RAM address */
-            pcm.chan[j].addr += pcm.chan[j].fd.w;
+            addr += fd;
           }
 
-          /* infinite loop should not output any data */
-          if (data != 0xff)
-          {
-            /* check sign bit (output centered around 0) */
-            if (data & 0x80)
-            {
-              /* PCM data is positive */
-              data = data & 0x7f;
-            }
-            else
-            {
-              /* PCM data is negative */
-              data = -(data & 0x7f);
-            }
-
-            /* multiply PCM data with ENV & stereo PAN data then add to L/R outputs (14.5 fixed point) */
-            l += ((data * pcm.chan[j].env * (pcm.chan[j].pan & 0x0F)) >> 5);
-            r += ((data * pcm.chan[j].env * (pcm.chan[j].pan >> 4)) >> 5);
-          }
+          /* sign bit set: positive; ENV & stereo PAN (14.5 fixed point) */
+          data = (data & 0x80) ? (data & 0x7f) : -data;
+          mix[i][0] += (data * ml) >> 5;
+          mix[i][1] += (data * mr) >> 5;
         }
+        c->addr = addr;
       }
 
-      /* limiter */
-      if (l < -32768) l = -32768;
-      else if (l > 32767) l = 32767;
-      if (r < -32768) r = -32768;
-      else if (r > 32767) r = 32767;
+      for (i=0; i<n; i++)
+      {
+        int l = mix[i][0], r = mix[i][1];
 
-      /* PCM output mixing level (0-100%) */
-      l = (l * config.pcm_volume) / 100;
-      r = (r * config.pcm_volume) / 100;
+        /* limiter */
+        if (l < -32768) l = -32768;
+        else if (l > 32767) l = 32767;
+        if (r < -32768) r = -32768;
+        else if (r > 32767) r = 32767;
 
-      /* update blip buffer */
-      blip_add_delta_fast(snd.blips[1], i, l-prev_l, r-prev_r);
-      prev_l = l;
-      prev_r = r;
+        /* PCM output mixing level (0-100%) */
+        if (config.pcm_volume != 100)
+        {
+          l = (l * config.pcm_volume) / 100;
+          r = (r * config.pcm_volume) / 100;
+        }
+
+#ifdef BLIP_MONO
+        int d = l - prev_l + r - prev_r + mcd_blip_rem[1];
+        mcd_blip_rem[1] = d & 1;
+        delta[i] = d >> 1;
+#else
+        blip_add_delta_fast(snd.blips[1], done + i, l-prev_l, r-prev_r);
+#endif
+        prev_l = l;
+        prev_r = r;
+      }
+#ifdef BLIP_MONO
+      blip_add_deltas_fast(snd.blips[1], done, delta, n);
+#endif
+      done += n;
     }
 
     /* save last audio outputs */

@@ -44,6 +44,9 @@ void blip_add_delta( blip_t*, unsigned int clock_time, int delta );
 /** Same as blip_add_delta(), but uses faster, lower-quality synthesis. */
 void blip_add_delta_fast( blip_t*, unsigned int clock_time, int delta );
 
+/** GW_MCD: n of them at consecutive clocks. */
+void blip_add_deltas_fast( blip_t*, unsigned int clock_time, const int *delta, int n );
+
 #endif
 
 /** Length of time frame, in clocks, needed to make sample_count additional
