@@ -146,11 +146,10 @@ static void run_frame(void) {
         run_cpus_to(system_clock + vint);
         gwenesis_vdp_status |= STATUS_VIRQPENDING;
         if (REG1_VBLANK_INTERRUPT) m68k_set_irq(6);
-        z80_irq_line(1);
+        z80_irq_pulse((int)(system_clock + vint));
     }
     run_line_to(system_clock + VDP_CYCLES_PER_LINE);
     system_clock += VDP_CYCLES_PER_LINE;
-    z80_irq_line(0);
     for (int line = screen_height + 1; line < (int)lines_per_frame - 1; line++) {
         scan_line = line;
         run_line_to(system_clock + VDP_CYCLES_PER_LINE);
