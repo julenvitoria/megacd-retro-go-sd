@@ -27,12 +27,13 @@ work in progress: see what is missing below.
 A `.chd` is the whole disc in one file of about half the size. The console has
 no memory for the usual ones: they have to be made with small blocks,
 
-    chdman createcd -hs 4896 -i "Game.cue" -o "Game.chd"
+    chdman createcd -hs 4896 -c cdzl,cdfl -i "Game.cue" -o "Game.chd"
 
 and one that was made otherwise is made again: `chdman extractcd` gives the
 `.cue` and the `.bin` back, then the line above. `chdman` comes with MAME
 (`mame-tools` on Debian and Ubuntu). With small blocks the file grows very
-little. The saved games are kept by the name of the file, with its extension: those of
+little. `-c cdzl,cdfl` leaves LZMA out: it works too, but it is slow (Silpheed then
+loses up to 6 pictures in 100 in some places), and without it the file grows 3%. The saved games are kept by the name of the file, with its extension: those of
 `Game.cue` (`Game.cue.sram`) have to be renamed to `Game.chd.sram`.
 
 ### Saved games

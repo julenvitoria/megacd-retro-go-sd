@@ -29,12 +29,14 @@ Un `.chd` es el disco entero en un solo archivo, más o menos la mitad de grande
 La consola no tiene memoria para los normales: hay que hacerlos con bloques
 pequeños,
 
-    chdman createcd -hs 4896 -i "Juego.cue" -o "Juego.chd"
+    chdman createcd -hs 4896 -c cdzl,cdfl -i "Juego.cue" -o "Juego.chd"
 
 y los que estén hechos de otra forma se rehacen: `chdman extractcd` devuelve el
 `.cue` y el `.bin`, y después la línea de arriba. `chdman` viene con MAME
 (`mame-tools` en Debian y Ubuntu). Con bloques pequeños el archivo crece muy
-poco. Las partidas se guardan con el nombre del archivo y su extensión: las de
+poco. `-c cdzl,cdfl` deja fuera LZMA: también funciona, pero es lento (Silpheed pierde
+entonces hasta 6 imágenes de cada 100 en algunos sitios), y sin él el archivo crece un
+3 %. Las partidas se guardan con el nombre del archivo y su extensión: las de
 `Juego.cue` (`Juego.cue.sram`) hay que renombrarlas a `Juego.chd.sram`.
 
 ### Las partidas guardadas
