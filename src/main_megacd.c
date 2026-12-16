@@ -941,12 +941,11 @@ static void megacd_frame(void)
     z80_run((int)(system_clock + vint));
     gwenesis_vdp_status |= STATUS_VIRQPENDING;
     if (REG1_VBLANK_INTERRUPT) m68k_set_irq(6);
-    z80_irq_line(1);
+    z80_irq_pulse((int)(system_clock + vint));
   }
   mcd_line(system_clock + VDP_CYCLES_PER_LINE);
   z80_run((int)(system_clock + VDP_CYCLES_PER_LINE));
   system_clock += VDP_CYCLES_PER_LINE;
-  z80_irq_line(0);
 
   /* The Z80 runs in batches of 8 lines (Z80_BATCH): its code stays in the
      cache, and whatever the 68000 does to it (bus request, reset, its RAM)
