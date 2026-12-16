@@ -396,7 +396,7 @@ int main(int argc, char **argv) {
         unsigned len = lines_per_frame * VDP_CYCLES_PER_LINE / AUDIO_FREQ_DIVISOR;
         static int16_t mix[2048];
         for (unsigned i = 0; i < len; i++) {
-            int32_t s = (gwenesis_ym2612_buffer[i] + gwenesis_sn76489_buffer[i]) * 3 / 2;
+            int32_t s = gwenesis_ym2612_buffer[i] - 768 + gwenesis_sn76489_buffer[i] * 2 / 3;   /* (main_megacd.c) */
             mix[i] = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
         }
         if (mcd) mcd_audio(mix, len);
