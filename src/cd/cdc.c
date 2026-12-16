@@ -441,6 +441,10 @@ void cdc_dma_update(unsigned int cycles)
     /* clear DSR bit & set EDT bit (CD register $04) */
     scd.regs[0x04>>1].byte.h = (scd.regs[0x04>>1].byte.h & 0x07) | 0x80;
 
+    /* (what it read until now says nothing of the next read: with two reads
+     * counted already, the one that finds EDT set stopped it) GW_MCD */
+    s68k.poll.detected &= ~(1<<0x04);
+
     /* SUB-CPU idle on register $04 polling ? */
     if (s68k.stopped & (1<<0x04))
     {

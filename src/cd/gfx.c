@@ -688,6 +688,9 @@ void gfx_update(int cycles)
         /* end of graphics operation */
         scd.regs[0x58>>1].byte.h = 0;
    
+        /* (the reads counted until now are of another value) GW_MCD */
+        s68k.poll.detected &= ~(1<<0x08);
+
         /* SUB-CPU idle on register $58 polling ? */
         if (s68k.stopped & (1<<0x08))
         {
