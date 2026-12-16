@@ -162,16 +162,17 @@ static void run_frame(void) {
     system_clock += VDP_CYCLES_PER_LINE;
     for (int line = 0; line < screen_height; line++) {
         scan_line = line;
-        gwenesis_vdp_latch_line_scroll(line);
+        gwenesis_vdp_line_start(line);
         if (hint_counter == 0) {
             hint_counter = REG10_LINE_COUNTER;
             hint_pending = 1;
             if (REG0_LINE_INTERRUPT) m68k_update_irq(4);
         } else hint_counter--;
         run_line_to(system_clock + VDP_CYCLES_PER_LINE);
-        gwenesis_vdp_render_line(line);
+        gwenesis_vdp_line_end(line);
         system_clock += VDP_CYCLES_PER_LINE;
     }
+    gwenesis_vdp_lines_end(screen_height);
     skip_first_vint = 0;
     z80_run((int)system_clock);
     gwenesis_SN76489_run(system_clock);

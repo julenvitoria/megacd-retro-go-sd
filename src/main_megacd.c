@@ -883,7 +883,8 @@ static void megacd_frame(void)
 
   for (int line = 0; line < (int)screen_height; line++) {
     scan_line = (unsigned)line;
-    gwenesis_vdp_latch_line_scroll(line);
+    if (drawFrame) gwenesis_vdp_line_start(line);
+    else if (line >= (int)screen_height - 2) gwenesis_vdp_latch_line_scroll(line);   /* (the next frame's first lines look back two) */
     if (hint_counter == 0) {
       hint_counter = (int)REG10_LINE_COUNTER;
       hint_pending = 1;
@@ -893,10 +894,11 @@ static void megacd_frame(void)
     }
     mcd_line(system_clock + VDP_CYCLES_PER_LINE);
     if ((line & (Z80_BATCH - 1)) == Z80_BATCH - 1) z80_run((int)(system_clock + VDP_CYCLES_PER_LINE));
-    if (drawFrame) { PROF_ENTER(PROF_VDP); gwenesis_vdp_render_line(line); PROF_LEAVE(); }
+    if (drawFrame) gwenesis_vdp_line_end(line);
     if (line == 112) display_on = gwenesis_vdp_regs[1] & 0x40;
     system_clock += VDP_CYCLES_PER_LINE;
   }
+  if (drawFrame) gwenesis_vdp_lines_end((int)screen_height);
   skip_first_vint = 0;
   z80_run((int)system_clock);
 #ifdef MCD_HUD
