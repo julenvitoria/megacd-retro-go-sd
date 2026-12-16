@@ -1,0 +1,55 @@
+name: Build Mega-CD core
+
+# Builds megacd.bin (`make`) on every push and keeps it as an artifact.
+# For a tag (a new release) megacd.bin is attached to the release: the core is
+# that one file, it goes in /cores of the card.
+
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install tools
+        run: |
+          python3 -m pip install pillow
+          wget -q -O toolchain.tar.xz \
+            https://gitlab.arm.com/api/v4/projects/tooling%2Fgnu-toolchains-for-arm/packages/generic/gnu-toolchain/15.2.rel1/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz
+          tar -xf toolchain.tar.xz -C "$RUNNER_TEMP"
+          rm toolchain.tar.xz
+          # on PATH too: the pack scripts run arm-none-eabi-nm / objcopy by name
+          echo "$RUNNER_TEMP/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi/bin" >> "$GITHUB_PATH"
+          echo "GCC_PATH=$RUNNER_TEMP/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi/bin" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          make -j$(nproc)
+          sha256sum megacd.bin
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: megacd-${{ github.sha }}
+          path: |
+            megacd.bin
+            build/core/megacd_core.elf
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: megacd.bin
+          fail_on_unmatched_files: true
