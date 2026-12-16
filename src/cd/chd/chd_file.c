@@ -5,16 +5,25 @@
  * is left in the file as it comes, compressed, and walked. A mark every so
  * many hunks says where to begin; hunk after hunk, as a disc is read, it is
  * just the next bits. The map has two parts, how each hunk is kept and its
- * size, so there are two places to read at once: t and d. */
+ * size, so there are two places to read at once: t and d.
+ *
+ * To go back is dear: up to a step of the map to walk, and the map is at the
+ * end of the file, whose every cluster the card's file system goes through
+ * from the first one. A game that stops the drive goes back two or three
+ * hunks when it starts again (Silpheed's intro: 90 times in 100 seconds, 100
+ * ms each), so the last ones are kept as they were found. */
 #include <string.h>
 #include "chd_codecs.h"
 #include "chd_file.h"
 
 #define MARKS 48
 #define MAP_BUF 512
+#define LAST 16                        /* (a power of two) */
+#define EQUAL 8
 
 typedef struct { uint32_t t, d, offset, self; uint16_t again; uint8_t last; } place_t;
 typedef struct { place_t at; uint32_t hunk; } walk_t;
+typedef struct { uint32_t hunk, where, size : 24; int32_t kind : 8; } found_t;
 typedef struct
 {
   uint32_t hunks, sectors, bytes, map, meta, step, music, loaded;
@@ -25,6 +34,8 @@ typedef struct
   struct { uint8_t *p; uint32_t pos; } buf[2];
   int buf_size;
   place_t marks[MARKS];
+  found_t last[LAST], equal[EQUAL];    /* the last hunks in order; the last ones others were equal to */
+  uint8_t equal_next;
   uint8_t own[2][MAP_BUF] __attribute__((aligned(4)));
 } chd_t;
 static chd_t *c;
@@ -65,13 +76,25 @@ static uint32_t bits(int w, uint32_t *pos, int n)
   return v;
 }
 
+/* n bits, 24 at most: at once, but for those at the end of a piece */
+static inline uint32_t quick(int w, uint32_t pos, int n)
+{
+  uint32_t o = c->map + (pos >> 3) - c->buf[w].pos;
+  if (o > (uint32_t)c->buf_size - 4) return bits(w, &pos, n);
+  const uint8_t *p = c->buf[w].p + o;
+  return (((uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]) << (pos & 7)) >> (32 - n);
+}
+
 static int code(uint32_t *pos)
 {
-  unsigned v = 0;
+  unsigned v = 0, next = 0;
+  int here = c->map + (*pos >> 3) - c->buf[0].pos <= (uint32_t)c->buf_size - 4;
+  if (here) next = quick(0, *pos, 8);
   for (int n = 1; n < 9; n++)
   {
-    v = v << 1 | bits(0, pos, 1);
-    if (v >= c->first[n] && v < (unsigned)c->first[n] + c->count[n]) return c->sym[c->base[n] + v - c->first[n]];
+    if (here) { v = next >> (8 - n); (*pos)++; }
+    else v = v << 1 | bits(0, pos, 1);
+    if (v - c->first[n] < c->count[n]) return c->sym[c->base[n] + v - c->first[n]];
   }
   return 4;
 }
@@ -121,21 +144,18 @@ static int next(walk_t *w, uint32_t *where, uint32_t *size)
   w->hunk++;
   *where = p->offset;
   *size = 0;
-  if (k < RAW) { p->offset += *size = bits(1, &p->d, c->length_bits); p->d += 16; }   /* (its CRC) */
+  if (k < RAW)
+  {
+    p->offset += *size = c->length_bits ? quick(1, p->d, c->length_bits) : 0;
+    p->d += c->length_bits + 16;       /* (its CRC) */
+  }
   else if (k == RAW) { p->offset += *size = c->sectors * 2448; p->d += 16; }
   else if (k == SELF) *where = p->self = bits(1, &p->d, c->self_bits);
   else if (k == SELF_SAME) { k = SELF; *where = p->self; }
   else if (k == SELF_NEXT) { k = SELF; *where = ++p->self; }
   else k = -1;                         /* another file's */
+  if (w == &c->seq) c->last[(w->hunk - 1) & (LAST - 1)] = (found_t){ w->hunk - 1, *where, *size, k };
   return k;
-}
-
-static int find(walk_t *w, uint32_t hunk, uint32_t *where, uint32_t *size)
-{
-  uint32_t m = hunk / c->step;
-  if (w->hunk > hunk || w->hunk < m * c->step) { w->at = c->marks[m]; w->hunk = m * c->step; }
-  while (w->hunk < hunk) next(w, where, size);
-  return next(w, where, size);
 }
 
 static void buffers(uint8_t *t, uint8_t *d, int size)
@@ -143,6 +163,51 @@ static void buffers(uint8_t *t, uint8_t *d, int size)
   c->buf[0].p = t; c->buf[1].p = d;
   c->buf[0].pos = c->buf[1].pos = NONE;
   c->buf_size = size;
+}
+
+static int find(walk_t *w, uint32_t hunk, uint32_t *where, uint32_t *size, uint8_t *work)
+{
+  uint32_t m = hunk / c->step;
+  if (w->hunk > hunk || w->hunk < m * c->step) { w->at = c->marks[m]; w->hunk = m * c->step; }
+  if (hunk - w->hunk > 8 * MAP_BUF / 32)
+  {
+    /* a long way: big pieces of the map, in the room of the hunk, and of them
+       only the ones it ends in are kept */
+    c->loaded = NONE;
+    buffers(work, work + CHD_WORK / 2, CHD_WORK / 2);
+    while (w->hunk < hunk) next(w, where, size);
+    for (int i = 0; i < 2; i++)
+    {
+      uint32_t pos = (c->map + ((i ? w->at.d : w->at.t) >> 3)) & ~(uint32_t)(MAP_BUF - 1), o = pos - c->buf[i].pos;
+      int here = c->buf[i].pos != NONE && o < CHD_WORK / 2;
+      if (here) memcpy(c->own[i], c->buf[i].p + o, MAP_BUF);
+      c->buf[i].p = c->own[i];
+      c->buf[i].pos = here ? pos : NONE;
+    }
+    c->buf_size = MAP_BUF;
+  }
+  while (w->hunk < hunk) next(w, where, size);
+  return next(w, where, size);
+}
+
+/* a hunk in the order of the disc, or one that another is equal to */
+static int look(int equal, uint32_t hunk, uint32_t *where, uint32_t *size, uint8_t *work)
+{
+  const found_t *f = &c->last[hunk & (LAST - 1)];
+  if (f->hunk != hunk)
+  {
+    if (!equal) return find(&c->seq, hunk, where, size, work);
+    for (f = c->equal; f < c->equal + EQUAL && f->hunk != hunk; f++) {}
+    if (f == c->equal + EQUAL)
+    {
+      int k = find(&c->side, hunk, where, size, work);
+      c->equal[c->equal_next++ & (EQUAL - 1)] = (found_t){ hunk, *where, *size, k };
+      return k;
+    }
+  }
+  *where = f->where;
+  *size = f->size;
+  return f->kind;
 }
 
 int chd_load(uint8_t *work)
@@ -188,6 +253,8 @@ int chd_load(uint8_t *work)
   buffers(c->own[0], c->own[1], MAP_BUF);
   c->seq.at = c->side.at = c->marks[0];
   c->seq.hunk = c->side.hunk = 0;
+  for (int i = 0; i < LAST; i++) c->last[i].hunk = NONE;
+  for (int i = 0; i < EQUAL; i++) c->equal[i].hunk = NONE;
   c->hunks = hunks;
   return CHD_OK;
 }
@@ -235,11 +302,11 @@ int chd_hunk(uint32_t hunk, uint8_t *work)
   uint32_t where, size;
   int k, r = 0, big_endian = 0, music = hunk * c->sectors >= c->music;
   if (hunk >= c->hunks) return -1;
-  k = find(&c->seq, hunk, &where, &size);
+  k = look(0, hunk, &where, &size, work);
   if (k == SELF)
   {
     hunk = where;
-    if (hunk != c->loaded) k = find(&c->side, hunk, &where, &size);
+    if (hunk != c->loaded) k = look(1, hunk, &where, &size, work);
   }
   if (hunk == c->loaded) return 0;
   c->loaded = NONE;
