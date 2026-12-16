@@ -94,8 +94,8 @@ class Handler:
         if c:
             self.e('subw r6, r6, #%d' % (c * MUL))
 
-    def dispatch(self, check=False):
-        self.e('DISPATCH_CHECK' if check else 'DISPATCH')
+    def dispatch(self, check=False, poll=False):
+        self.e('DISPATCH_CHECK' if check else 'DISPATCH_POLL' if poll else 'DISPATCH')
 
     # -- register fields --------------------------------------------------
     def reg_index(self, pos, dst):
@@ -481,7 +481,7 @@ def gen_bcc(g):
         else:
             branch_if(h, cond, taken)
             h.cycles(8)
-            h.dispatch()
+            h.dispatch(poll=cond in POLL)
             h.e(taken + ':', 'sxtb r3, r0', 'add r5, r5, r3')
             h.cycles(10)
             h.dispatch(check=True)
@@ -505,13 +505,19 @@ def gen_bcc(g):
             branch_if(h, cond, taken)
             h.e('add r5, r5, #2')
             h.cycles(12)
-            h.dispatch()
+            h.dispatch(poll=cond in POLL)
             h.e(taken + ':', 'ldrsh r3, [r5]', 'add r5, r5, r3')
             h.cycles(10)
             h.dispatch(check=True)
         g.assign(h, [0x6000 | (c << 8)], 'bcc')
 
 
+# Ways out of a wait for a flag (TST or BTST, then one of these, not taken).
+# They look at the cycles too: two CPUs talk through flags that are up for
+# some 50 cycles, and a CPU that ran past its time after its wait raised and
+# lowered its flag before the other one could look (Anett Futatabi's Word RAM
+# swap: the SUB-CPU ran 90 cycles more, and the game never started).
+POLL = ('ne', 'eq', 'mi', 'pl')
 VC_WAIT = ('hi', 'ls', 'cc', 'cs', 'ne')
 
 
@@ -572,7 +578,7 @@ def gen_bcc_idle(g, c, cond):
     no = h.lab()
     branch_if(h, cond, taken)
     h.cycles(8)
-    h.dispatch()
+    h.dispatch(poll=True)
     h.e(taken + ':', 'sub r5, r5, #6')      # back to the TST
     h.cycles(10)
     h.e('#ifdef CPU68K_IDLE_SKIP',
@@ -1367,6 +1373,15 @@ PRELUDE = r'''
 #else
     ldrh r0, [r5], #2
     JUMP_R0
+#endif
+    .endm
+
+/* After a wait for a flag: the check too when there is another CPU. */
+    .macro DISPATCH_POLL
+#ifdef GWENESIS_MCD
+    DISPATCH_CHECK
+#else
+    DISPATCH
 #endif
     .endm
 
