@@ -57,6 +57,10 @@ src/cd/blip_buf.c \
 src/cd/cd_cart.c \
 src/cd/cdc.c \
 src/cd/cdd.c \
+src/cd/chd/chd_file.c \
+src/cd/chd/chd_flac.c \
+src/cd/chd/chd_inflate.c \
+src/cd/chd/chd_lzma.c \
 src/cd/gfx.c \
 src/cd/mcd.c \
 src/cd/mcd_main.c \
@@ -131,7 +135,7 @@ pack: $(TARGET_BIN) $(PAD_LOGO) $(HEADER_LOGO) tools/xip_pack.py
 	$(V)python3 $(PACK_CORE) \
 		--elf $(TARGET_ELF) --bin $(TARGET_BIN) \
 		--system-name "Sega Mega-CD" --dirname $(ROM_DIRNAME) \
-		--extensions "cue iso" \
+		--extensions "cue iso chd" \
 		--core-name "Mega-CD" \
 		--version "$(CORE_VERSION)" \
 		--pad-logo $(PAD_LOGO) \

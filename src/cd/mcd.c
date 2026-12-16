@@ -1,3 +1,4 @@
+#define _GNU_SOURCE   /* (fopencookie, on the PC) */
 /*
  * Mega-CD on Gwenesis: the pieces of Genesis Plus GX's system.c / loadrom.c
  * / s68kcpu.c that the CD hardware needs, and the frame loop.
@@ -11,6 +12,7 @@
  */
 #include "shared.h"
 #include "mcd.h"
+#include "chd/chd_file.h"
 #ifdef CPU68K
 #include "cpu68k.h"
 #endif
@@ -256,9 +258,49 @@ unsigned char *mcd_word_ram(int half) { return scd.wram[half & 1]; }   /* debugg
 #ifndef MCD_FATFS
 #include <dirent.h>
 #include <strings.h>
+static FILE *chd_fp;
+int mcd_chd_io(int map, uint32_t pos, uint8_t *dst, int n)
+{
+  (void)map;
+  fseek(chd_fp, (long)pos, SEEK_SET);
+  return (int)fread(dst, 1, (size_t)n, chd_fp);
+}
+static uint8 chd_work[CHD_WORK] __attribute__((aligned(4)));
+static long chd_pos;
+static ssize_t chd_f_read(void *ck, char *buf, size_t want)
+{
+  size_t done = 0;
+  (void)ck;
+  while (done < want && chd_pos < (long)chd_size())
+  {
+    long at = chd_pos % chd_hunk_bytes();
+    size_t k = chd_hunk_bytes() - at;
+    if (k > want - done) k = want - done;
+    if (chd_hunk(chd_pos / chd_hunk_bytes(), chd_work)) { printf("CHD: bad hunk at %ld\n", chd_pos); memset(chd_work, 0, CHD_WORK); }
+    memcpy(buf + done, chd_work + at, k);
+    done += k; chd_pos += k;
+  }
+  return done;
+}
+static int chd_f_seek(void *ck, off64_t *off, int whence)
+{
+  (void)ck;
+  chd_pos = whence == SEEK_SET ? *off : whence == SEEK_CUR ? chd_pos + *off : (long)chd_size() + *off;
+  *off = chd_pos;
+  return 0;
+}
+static FILE *chd_wrap(FILE *f)
+{
+  chd_fp = f;
+  int r = chd_load(chd_work);
+  if (r) { printf("CHD: error %d\n", r); fclose(f); return NULL; }
+  chd_pos = 0;
+  return fopencookie(&chd_pos, "rb", (cookie_io_functions_t){ .read = chd_f_read, .seek = chd_f_seek });
+}
 FILE *mcd_stream_open(const char *fname)
 {
   FILE *f = fopen(fname, "rb");
+  if (f && !strcasecmp(fname + strlen(fname) - 4, ".chd")) return chd_wrap(f);
   if (f) return f;
   /* a .cue written on Windows: "GAME.BIN" for game.bin */
   char dir[512];
@@ -301,8 +343,12 @@ static uint8 ra[RA_SIZE] __attribute__((aligned(32)));
 static mcd_vfile *ra_v;
 static long ra_pos, ra_len;
 
+static FILE *chd_map_fp;               /* a .chd: its map, open apart */
+
 static void vf_close(void)
 {
+  if (chd_map_fp) fclose(chd_map_fp);
+  chd_map_fp = NULL;
   if (vf_fp) fclose(vf_fp);
   vf_fp = NULL;
   vf_cur = NULL;
@@ -319,6 +365,33 @@ static FILE *vf_open(const char *name)
   return f;
 }
 
+/* n bytes of the file at pos, in one order to the card: as if dst were the
+ * library's buffer, which it fills whole for one byte */
+static int vf_read(FILE *f, long pos, uint8 *dst, int n)
+{
+  uint8 first;
+  f->_p = f->_bf._base = dst;
+  f->_bf._size = n;
+  f->_r = 0;
+  fseek(f, pos, SEEK_SET);
+  if (fread(&first, 1, 1, f) != 1) return 0;
+  if (f->_p == dst + 1 && f->_r >= 0 && f->_r < n)
+  {
+    n = f->_r + 1;
+    f->_p += f->_r;
+    f->_r = 0;
+    return n;
+  }
+  dst[0] = first;
+  return 1 + (int)fread(dst + 1, 1, (size_t)n - 1, f);
+}
+
+int mcd_chd_io(int map, uint32_t pos, uint8_t *dst, int n)
+{
+  if (map && !chd_map_fp && !(chd_map_fp = vf_open(vf_cur->name))) return 0;
+  return vf_read(map ? chd_map_fp : vf_fp, (long)pos, dst, n);
+}
+
 /* ra: the 8 KB of the file from the card sector pos is in */
 static void ra_fill(mcd_vfile *v, long pos)
 {
@@ -332,6 +405,15 @@ static void ra_fill(mcd_vfile *v, long pos)
     if (!vf_fp) return;
     vf_cur = v;
     vf_fp_pos = -1;
+  }
+  if (v->chd)
+  {
+    ra_len = (long)chd_hunk_bytes();
+    ra_pos = pos - pos % ra_len;
+    if (pos >= v->size) return;
+    if (chd_hunk((uint32_t)(ra_pos / ra_len), ra)) memset(ra, 0, (size_t)ra_len);
+    ra_v = v;
+    return;
   }
   if (vf_fp_pos != ra_pos) fseek(vf_fp, ra_pos, SEEK_SET);
   vf_fp_pos = -1;
@@ -368,6 +450,13 @@ mcd_vfile *mcd_stream_open(const char *fname)
   memcpy(v->name, fname, n);
   vf_fp = f; vf_cur = v; vf_fp_pos = -1;
   ra_v = NULL;                               /* (fseek may have used it) */
+  v->chd = !strcasecmp(fname + n - 5, ".chd");
+  if (v->chd)
+  {
+    int r = chd_load(ra);
+    if (r) { printf("MEGACD: .chd: error %d\n", r); vf_close(); return NULL; }
+    v->size = (long)chd_size();
+  }
   return v;
 }
 

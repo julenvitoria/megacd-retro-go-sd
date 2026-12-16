@@ -14,13 +14,26 @@ work in progress: see what is missing below.
   start: if it is not a Mega-CD BIOS it says so and goes back to the menu; if it
   is an unknown or modified version, it warns and goes on.
 - **The games:** in `/roms/megacd/`, as `.cue` with their `.bin` or `.iso` and
-  the music as `.wav` or `.bin`, uncompressed. No MP3, OGG or CHD. Each game may
-  have its own folder.
+  the music as `.wav` or `.bin`, uncompressed, or as a `.chd` (below). No MP3 or
+  OGG. Each game may have its own folder.
 - **The buttons:** B is the pad's A, A is its B and GAME is START. C is START on
   the Zelda console and PAUSE/SET on the Mario one, where the menu opens with
   TIME. "keys: A-B-C", in the menu's options, changes them for every game.
 - **Japanese games:** the Japanese BIOS 1.00 does not start them by itself.
   Press START at the title, then a button with the arrow on "CD-ROM".
+
+### CHD
+
+A `.chd` is the whole disc in one file of about half the size. The console has
+no memory for the usual ones: they have to be made with small blocks,
+
+    chdman createcd -hs 4896 -i "Game.cue" -o "Game.chd"
+
+and one that was made otherwise is made again: `chdman extractcd` gives the
+`.cue` and the `.bin` back, then the line above. `chdman` comes with MAME
+(`mame-tools` on Debian and Ubuntu). With small blocks the file grows very
+little. The saved games are kept by the name of the file, with its extension: those of
+`Game.cue` (`Game.cue.sram`) have to be renamed to `Game.chd.sram`.
 
 ### Saved games
 

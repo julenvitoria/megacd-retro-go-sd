@@ -36,6 +36,7 @@
  *
  ****************************************************************************************/
 #include "shared.h"
+#include "chd/chd_file.h"
 /* GW_MCD: no MegaSD */
 
 #if defined(USE_LIBTREMOR) || defined(USE_LIBVORBIS)
@@ -398,6 +399,8 @@ int cdd_context_load(uint8 *state, char *version)
   return bufferptr;
 }
 
+static int data_stride;   /* a .chd of 2048-byte sectors: they are 2352 apart */
+
 int cdd_load(char *filename, char *header)
 {
   char fname[256+10];
@@ -597,6 +600,56 @@ int cdd_load(char *filename, char *header)
     return -1;
   }
 #endif
+
+  data_stride = 0;
+  if (!memcmp("chd", &filename[strlen(filename) - 3], 3) || !memcmp("CHD", &filename[strlen(filename) - 3], 3))
+  {
+    /* one raw image with all the tracks, each on a multiple of 4 sectors (after GPGX's, above) */
+    int sectors = 0;
+    char text[256];
+    for (cdd.toc.last = 0; cdd.toc.last < 99 && chd_track(cdd.toc.last, text); cdd.toc.last++)
+    {
+      track_t *t = &cdd.toc.tracks[cdd.toc.last];
+      int number = 0, frames = 0, pregap = 0, postgap = 0;
+      char type[16] = "", sub[16] = "", pgtype[16] = "", pgsub[16] = "";
+      if (sscanf(text, "TRACK:%d TYPE:%15s SUBTYPE:%15s FRAMES:%d PREGAP:%d PGTYPE:%15s PGSUB:%15s POSTGAP:%d",
+                 &number, type, sub, &frames, &pregap, pgtype, pgsub, &postgap) < 4) break;
+      if (number != cdd.toc.last + 1 || frames < 0 || pregap < 0 || postgap < 0) break;
+      if (cdd.toc.last)
+      {
+        if (strcmp(type, "AUDIO")) break;
+        t->start = cdd.toc.end + pregap;
+      }
+      else
+      {
+        if (!strcmp(type, "MODE1_RAW")) { cdd.sectorSize = 2352; t->type = TYPE_MODE1; }
+        else if (!strcmp(type, "MODE1")) { cdd.sectorSize = 2048; t->type = TYPE_MODE1; data_stride = 2352; }
+        else if (!strcmp(type, "MODE2_RAW")) { cdd.sectorSize = 2352; t->type = TYPE_MODE2; }
+        else if (strcmp(type, "AUDIO")) break;
+        t->start = 0;
+      }
+      if (pgtype[0] != 'V') pregap = 0;          /* (the pause is not in the file) */
+      t->end = t->start + frames - pregap;
+      t->offset = (t->start - sectors - pregap) * 2352;
+      cdd.toc.end = t->end + postgap;
+      if (cdd.toc.last == (cdd.sectorSize ? 1 : 0)) chd_music_from(sectors);
+      sectors += (frames + 3) & ~3;
+      t->fd = fd;
+    }
+    if (cdd.sectorSize)
+    {
+      cdStreamSeek(fd, cdd.sectorSize == 2048 ? 0 : 16, SEEK_SET);
+      cdStreamRead(header, 0x210, 1, fd);
+    }
+    if (cdd.toc.last && cdd.toc.end <= 99*60*75)
+    {
+      cdd.toc.tracks[cdd.toc.last].start = cdd.toc.end;
+      cdd.loaded = HW_ADDON_MEGACD;
+      return 1;
+    }
+    cdStreamClose(fd);
+    return -1;
+  }
 
   /* save a copy of base filename (max. 255 characters) */
   strncpy(fname, filename, 255);
@@ -1425,7 +1478,7 @@ void cdd_read_data(uint8 *dst, uint8 *subheader)
     if (cdd.sectorSize == 2048)
     {
       /* read Mode 1 user data (2048 bytes) */
-      cdStreamSeek(cdd.toc.tracks[0].fd, cdd.lba * 2048, SEEK_SET);
+      cdStreamSeek(cdd.toc.tracks[0].fd, cdd.lba * (data_stride ? data_stride : 2048), SEEK_SET);
       cdStreamRead(dst, 2048, 1, cdd.toc.tracks[0].fd);
     }
     else

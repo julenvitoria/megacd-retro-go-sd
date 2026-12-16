@@ -10,7 +10,7 @@ SRC = mcd_host.c $(M68)/m68kcpu.c $(G)/cpus/Z80/Z80.c $(G)/sound/z80inst.c $(G)/
       $(G)/sound/gwenesis_sn76489.c $(G)/bus/gwenesis_bus.c $(G)/bus/gwenesis_sram.c \
       $(G)/bus/gwenesis_eeprom.c $(G)/io/gwenesis_io.c $(G)/vdp/gwenesis_vdp_mem.c \
       $(G)/vdp/gwenesis_vdp_gfx.c $(G)/savestate/gwenesis_savestate.c \
-      $(wildcard ../src/cd/*.c)
+      $(wildcard ../src/cd/*.c ../src/cd/chd/*.c)
 
 mcd_host: $(SRC) $(wildcard $(G)/*/*.h ../src/cd/*.h ../src/m68k/*.h) Makefile.mcd
 	$(CC) $(CFLAGS) $(DEFS) $(INC) $(SRC) -lm -o $@

@@ -14,14 +14,28 @@ sigue en obras: mira lo que falta más abajo.
   Al arrancar comprueba el archivo: si no es una BIOS de Mega-CD, lo dice y
   vuelve al menú; si es una versión desconocida o modificada, avisa y sigue.
 - **Los juegos:** en `/roms/megacd/`, en `.cue` con sus `.bin` o `.iso` y la
-  música en `.wav` o `.bin`, sin comprimir. Ni MP3, ni OGG, ni CHD. Cada juego
-  puede ir en su carpeta.
+  música en `.wav` o `.bin`, sin comprimir, o en `.chd` (más abajo). Ni MP3 ni
+  OGG. Cada juego puede ir en su carpeta.
 - **Los botones:** B es la A del mando, A es la B y GAME es START. La C es
   START en la consola de Zelda y PAUSE/SET en la de Mario, donde el menú se
   abre con TIME. «Teclas: A-B-C», en las opciones del menú, los cambia para
   todos los juegos.
 - **Los juegos japoneses:** la BIOS japonesa 1.00 no los arranca sola. Pulsa
   START en el título y luego un botón con la flecha sobre «CD-ROM».
+
+### CHD
+
+Un `.chd` es el disco entero en un solo archivo, más o menos la mitad de grande.
+La consola no tiene memoria para los normales: hay que hacerlos con bloques
+pequeños,
+
+    chdman createcd -hs 4896 -i "Juego.cue" -o "Juego.chd"
+
+y los que estén hechos de otra forma se rehacen: `chdman extractcd` devuelve el
+`.cue` y el `.bin`, y después la línea de arriba. `chdman` viene con MAME
+(`mame-tools` en Debian y Ubuntu). Con bloques pequeños el archivo crece muy
+poco. Las partidas se guardan con el nombre del archivo y su extensión: las de
+`Juego.cue` (`Juego.cue.sram`) hay que renombrarlas a `Juego.chd.sram`.
 
 ### Las partidas guardadas
 

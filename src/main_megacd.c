@@ -15,7 +15,7 @@
  * draws palette indices (gwenesis_vdp_set_buffer8) and the palette is set
  * once per frame.
  *
- * Disc images: /roms/megacd/ (.cue with their .bin, or .iso), BIOS in /bios/megacd/
+ * Disc images: /roms/megacd/ (.cue with their .bin, .iso, or .chd), BIOS in /bios/megacd/
  * (bios_CD_U.bin, bios_CD_E.bin, bios_CD_J.bin, chosen by the disc's region).
  */
 #include <odroid_system.h>
@@ -807,6 +807,11 @@ static const gw_i18n_entry_t md_bios_none[] = {
   { "en", "No Mega-CD BIOS in:" }, { "es", "No hay BIOS de Mega-CD en:" }, { "fr", "Aucun BIOS Mega-CD dans :" },
   { "pt", "Sem BIOS de Mega-CD em:" }, { "de", "Kein Mega-CD-BIOS in:" }, { "it", "Nessun BIOS Mega-CD in:" }, GW_I18N_END };
 
+static const gw_i18n_entry_t md_chd_bad[] = {
+  { "en", "This .chd cannot be read. Make it with:" }, { "es", "Este .chd no se puede leer. Hazlo con:" },
+  { "fr", "Ce .chd est illisible. Créez-le avec :" }, { "pt", "Este .chd não pode ser lido. Crie-o com:" },
+  { "de", "Dieses .chd ist nicht lesbar. Erstellen mit:" }, { "it", "Questo .chd non si legge. Crealo con:" }, GW_I18N_END };
+
 static const char *bios_path = "";
 static bool bios_unknown;
 
@@ -1014,6 +1019,11 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
   /* the disc first: its region picks the BIOS */
   int disc = mcd_load_cd(ACTIVE_FILE->path);
   printf("MEGACD: disc %s: %d, region %c\n", ACTIVE_FILE->path, disc, mcd_disc_region());
+  const char *ext = strrchr(ACTIVE_FILE->path, '.');
+  if (disc != 1 && ext && !strcasecmp(ext, ".chd")) {
+    megacd_notice(gw_i18n(md_chd_bad), "chdman createcd -hs 4896");
+    odroid_system_switch_app(0);
+  }
   if (!megacd_load_bios(mcd_disc_region()))
     odroid_system_switch_app(0);    /* told already: back to the menu */
 

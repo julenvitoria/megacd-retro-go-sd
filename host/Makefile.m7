@@ -18,7 +18,7 @@ SRC = mcd_host.c $(M68)/m68kcpu.c $(G)/cpus/Z80/Z80.c $(G)/sound/z80inst.c $(G)/
       $(G)/sound/gwenesis_sn76489.c $(G)/bus/gwenesis_bus.c $(G)/bus/gwenesis_sram.c \
       $(G)/bus/gwenesis_eeprom.c $(G)/io/gwenesis_io.c $(G)/vdp/gwenesis_vdp_mem.c \
       $(G)/vdp/gwenesis_vdp_gfx.c $(G)/savestate/gwenesis_savestate.c \
-      $(wildcard ../src/cd/*.c) ../src/cpu68k/cpu68k.c $(GEN)/cpu68k_gen.S $(GEN)/cpu68k_table.c \
+      $(wildcard ../src/cd/*.c ../src/cd/chd/*.c) ../src/cpu68k/cpu68k.c $(GEN)/cpu68k_gen.S $(GEN)/cpu68k_table.c \
       ../test68k/start.S m7_fault.c
 
 mcd_m7.elf: $(SRC) $(wildcard $(G)/*/*.h ../src/cd/*.h ../src/m68k/*.h) $(GEN)/cpu68k_offsets.h Makefile.m7
