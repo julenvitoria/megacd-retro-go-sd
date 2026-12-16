@@ -461,7 +461,42 @@ static void bram_write_word(unsigned int address, unsigned int data)
 /* SUB-CPU polling detection and MAIN-CPU synchronization                   */
 /*--------------------------------------------------------------------------*/
 
-static void s68k_poll_detect(unsigned int reg_mask)
+/* GW_MCD: a loop that waits on two registers (SoulStar: CMPI.W #x,$FF8012 /
+ * BEQ / BTST #1,$FF8003 / BEQ) never confirmed below: each read undid the
+ * other's. The last two reads are kept; when they come back in turn, from
+ * the same places, with the same 16 CPU registers and the same values, and
+ * neither register has changed since, the loop can only go on: it is idle
+ * until one of the two is modified, or an interrupt. */
+static struct { uint32 pc, mask, cycle, dar[16]; uint16 reg, val; } s68k_pair[2];
+static int s68k_pair_n, s68k_pair_hits;
+
+static __attribute__((noinline,section(".xtext.pair"))) void s68k_poll_pair(unsigned int reg_mask, unsigned int reg)
+{
+  int i = s68k_pair_n ^= 1, same = 1;        /* [i]: the read before the last one */
+  unsigned int val = scd.regs[reg].w;
+  if (s68k_pair[i].pc != s68k.pc || s68k_pair[i].mask != reg_mask || s68k_pair[i].val != val ||
+      s68k.cycles - s68k_pair[i].cycle > SCD_CLK(392))
+    same = 0;
+  for (int r = 0; r < 16; r++)
+  {
+    if (s68k_pair[i].dar[r] != s68k.dar[r]) same = 0;
+    s68k_pair[i].dar[r] = s68k.dar[r];
+  }
+  s68k_pair[i].pc = s68k.pc;
+  s68k_pair[i].mask = reg_mask;
+  s68k_pair[i].cycle = s68k.cycles;
+  s68k_pair[i].reg = reg;
+  s68k_pair[i].val = val;
+  s68k_pair_hits = same ? s68k_pair_hits + 1 : 0;
+  if (s68k_pair_hits >= 4 && scd.regs[s68k_pair[i ^ 1].reg].w == s68k_pair[i ^ 1].val)
+  {
+    s68k_pair_hits = 0;
+    s68k.cycles = s68k.cycle_end;
+    s68k.stopped = reg_mask | s68k_pair[i ^ 1].mask;
+  }
+}
+
+static void s68k_poll_detect(unsigned int reg_mask, unsigned int reg)
 {
   /* detect SUB-CPU register polling */
   if (s68k.poll.detected & reg_mask)
@@ -494,6 +529,7 @@ static void s68k_poll_detect(unsigned int reg_mask)
   {
     /* set SUB-CPU register access flag */
     s68k.poll.detected = reg_mask;
+    s68k_poll_pair(reg_mask, reg);
   }
 
   /* reset SUB-CPU polling detection */
@@ -578,7 +614,7 @@ static unsigned int scd_read_byte(unsigned int address)
   /* Memory Mode */
   if (address == 0x03)
   {
-    s68k_poll_detect(1<<0x03);
+    s68k_poll_detect(1<<0x03, 0x02>>1);
 
     /* mask BK0 and BK1 bits on SUB-CPU side */
     return scd.regs[0x03>>1].byte.l & 0x1f;
@@ -587,21 +623,21 @@ static unsigned int scd_read_byte(unsigned int address)
   /* MAIN-CPU communication flags */
   if (address == 0x0e)
   {
-    s68k_poll_detect(1<<0x0e);
+    s68k_poll_detect(1<<0x0e, 0x0e>>1);
     return scd.regs[0x0e>>1].byte.h;
   }
 
   /* CDC transfer status */
   if (address == 0x04)
   {
-    s68k_poll_detect(1<<0x04);
+    s68k_poll_detect(1<<0x04, 0x04>>1);
     return scd.regs[0x04>>1].byte.h;
   }
 
   /* GFX operation status */
   if (address == 0x58)
   {
-    s68k_poll_detect(1<<0x08);
+    s68k_poll_detect(1<<0x08, 0x58>>1);
     return scd.regs[0x58>>1].byte.h;
   }
 
@@ -652,7 +688,7 @@ static unsigned int scd_read_byte(unsigned int address)
   /* MAIN-CPU communication words */
   if ((address & 0x1f0) == 0x10)
   {
-    s68k_poll_detect(1 << (address & 0x1f));
+    s68k_poll_detect(1 << (address & 0x1f), (address & 0x1fe) >> 1);
   }
 
   /* Subcode buffer */
@@ -692,7 +728,7 @@ static unsigned int scd_read_word(unsigned int address)
   /* Memory Mode */
   if (address == 0x02)
   {
-    s68k_poll_detect(1<<0x03);
+    s68k_poll_detect(1<<0x03, 0x02>>1);
 
     /* mask BK0 and BK1 bits on SUB-CPU side */
     return scd.regs[0x03>>1].w & 0xff1f;
@@ -753,7 +789,7 @@ static unsigned int scd_read_word(unsigned int address)
   {
     /* sync MAIN-CPU with SUB-CPU (fixes Mighty Morphin Power Rangers) */
     m68k_sync();
-    s68k_poll_detect(3 << (address & 0x1e));
+    s68k_poll_detect(3 << (address & 0x1e), (address & 0x1fe) >> 1);
   }
 
   /* Subcode buffer */
