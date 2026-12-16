@@ -8,7 +8,8 @@
  *   mcd_load_cd(cue)  insert a disc (.cue/.iso/.bin)
  *   mcd_reset()       after Gwenesis' reset_emulation()
  *   mcd_frame(cb)     one video frame (cb renders a line)
- *   mcd_audio(out,n)  mix PCM + CD-DA into n mono samples (adds to out)
+ *   mcd_audio(fm,psg,n)  the mix of a frame, n mono samples: fm (what the chip gave) becomes
+ *                     FM + PSG + PCM + CD audio
  */
 #include "shared.h"
 #include "mcd.h"
@@ -187,9 +188,12 @@ static void mcd_swap_frame(void)
   if (cdd.status == CD_OPEN) cdd.status = cdd.loaded ? CD_TOC : NO_DISC;
 }
 
+static int intro;   /* 1 from the reset to the game's start (pcm_level) */
+
 void mcd_reset(void)
 {
   scd_reset(1);
+  intro = 1;
   mcd_maps_changed();
 }
 
@@ -209,6 +213,7 @@ void mcd_maps_changed(void)
  * the disc is already the new one. */
 void mcd_state_loaded(void)
 {
+  intro = 0;
   swap_frames = 0;
   if (cdd.status == CD_OPEN && cdd.loaded) cdd.status = CD_TOC;
   mcd_maps_changed();
@@ -232,23 +237,59 @@ void mcd_frame_end(void)
 }
 
 /* ---- audio ---- */
-void mcd_audio(int16_t *out, int samples)
+static inline int16_t sat16(int32_t v)
+{
+  return v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v;
+}
+
+/* Straight up to 3/4 of the range; above, the louder the more it gives way, and it never gets to the top. */
+static inline int16_t soft16(int32_t v)
+{
+  enum { KNEE = 24576, REST = 8191 };
+  int32_t over = (v < 0 ? -v : v) - KNEE;
+  if (over <= 0) return (int16_t)v;
+  int32_t a = KNEE + over * REST / (over + REST);
+  return (int16_t)(v < 0 ? -a : a);
+}
+
+/* The levels, for this console's speaker: it gives next to nothing below 700 Hz, where
+ * most of the FM's music is, and what the PCM and the CD play is above and covers it. The
+ * FM and the PSG as Genesis Plus GX has them, and the PCM and the CD audio at two thirds
+ * of theirs; and all of it twice as loud: soft16 takes care of the peaks, one or two
+ * samples in a thousand in the loudest games. */
+#define MIX_CD 171   /* of 256 */
+
+/* The American BIOS 1.x's music is the FM's, but for a note that the PCM holds at 787 Hz
+ * from second 8 on: alone in this speaker, it was like a buzz. Lower while that music is
+ * on, that is, until the main 68000 leaves the BIOS for the game. */
+#define MIX_PCM_INTRO 77
+static int pcm_level(void)
+{
+  if (intro && (m68k_get_reg(M68K_REG_PC) & 0xffffff) >= 0x20000) intro = 0;
+  return intro && READ_BYTE(scd.bootrom, 0x1f0) == 'U' && READ_BYTE(scd.bootrom, 0x18a) == '1' ? MIX_PCM_INTRO : MIX_CD;
+}
+
+void mcd_audio(int16_t *out, const int16_t *psg, int samples)
 {
   static int16_t buf[1100];                    /* a PAL frame: 1061 */
   if (samples > 1100) samples = 1100;
+
+  /* (768: what the FM gives when it is silent, its DAC's ladder) */
+  for (int i = 0; i < samples; i++)
+    out[i] = sat16(out[i] - 768 + psg[i] * 2 / 3);
 
   pcm_update(samples);
   cdd_update_audio(samples);
 
   for (int b = 1; b <= 2; b++)
   {
-    int n = blip_read_samples(snd.blips[b], buf, samples);
+    int n = blip_read_samples(snd.blips[b], buf, samples), k = b == 1 ? pcm_level() : MIX_CD;
     for (int i = 0; i < n; i++)
-    {
-      int32_t s = out[i] + buf[i];   /* (mono: mcd_blip.h) */
-      out[i] = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
-    }
+      out[i] = sat16(out[i] + (buf[i] * k >> 8));   /* (mono: mcd_blip.h) */
   }
+
+  for (int i = 0; i < samples; i++)
+    out[i] = soft16(out[i] * 2);
 }
 
 unsigned char *mcd_prg_ram(void) { return scd.prg_ram; }   /* debugging */

@@ -393,12 +393,12 @@ int main(int argc, char **argv) {
         run_frame();
         if (mcd) cd_cart_frame();
         unsigned len = lines_per_frame * VDP_CYCLES_PER_LINE / AUDIO_FREQ_DIVISOR;
-        static int16_t mix[2048];
-        for (unsigned i = 0; i < len; i++) {
-            int32_t s = gwenesis_ym2612_buffer[i] - 768 + gwenesis_sn76489_buffer[i] * 2 / 3;   /* (main_megacd.c) */
+        int16_t *mix = gwenesis_ym2612_buffer;
+        if (mcd) mcd_audio(mix, gwenesis_sn76489_buffer, len);
+        else for (unsigned i = 0; i < len; i++) {   /* a cartridge: Genesis Plus GX's levels */
+            int32_t s = mix[i] - 768 + gwenesis_sn76489_buffer[i] * 2 / 3;
             mix[i] = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
         }
-        if (mcd) mcd_audio(mix, len);
         if (mcd && getenv("MCD_SH")) {   /* per-frame state hashes, to diff two builds */
             extern unsigned char *mcd_prg_ram(void);
             const unsigned char *w = wram_copy(), *p = mcd_prg_ram();

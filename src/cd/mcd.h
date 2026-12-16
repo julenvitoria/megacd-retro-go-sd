@@ -19,7 +19,7 @@ void mcd_swap_cd(const char *path);    /* open the tray, change the disc, close 
 int  mcd_disc_region(void);            /* 'U', 'E' or 'J', after mcd_load_cd() */
 void mcd_reset(void);
 void mcd_maps_changed(void);
-void mcd_audio(int16_t *out, int samples);
+void mcd_audio(int16_t *fm, const int16_t *psg, int samples);
 int mcd_state_save(FILE *f, unsigned int disc, int *extra, unsigned int extra_size);   /* mcd_state.c */
 int mcd_state_check(FILE *f, unsigned int *disc);
 int mcd_state_load(FILE *f, int *extra, unsigned int extra_size);
