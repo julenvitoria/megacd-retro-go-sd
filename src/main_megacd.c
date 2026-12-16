@@ -165,14 +165,24 @@ static bool megacd_memory(void)
 }
 
 /* What nobody took: the words written to the VRAM while lines wait to be drawn.
- * 2 KB stay for the C library: an open file and its 1 KB buffer, and names. */
+ * One piece of 3.5 KB stays in the AHB heap for the firmware: its menu of saved
+ * games asks for 2136 bytes (and does not look if it got them), and opens
+ * files. What is free there is not always in one piece: try, and look at what
+ * is left. With little of it, what RAM_EMU has left. */
 static void megacd_vdp_queue(void)
 {
-  size_t size = ahb_get_free_size() & ~7u;
-  if (size < 2048 + 256) return;
-  size -= 2048;
+  size_t size = ahb_get_free_size() & ~7u, ram = ram_get_free_size() & ~7u;
+  size = size > 8 ? size - 8 : 0;      /* (the heap's own 8 bytes) */
+  void *room = NULL;
+  ram = ram > 256 ? ram - 256 : 0;
+  if (ram > 4096) ram = 4096;
   if (size > 4096) size = 4096;
-  void *room = ahb_calloc(1, size);
+  for (; !room && size >= 256 && size >= ram; size -= 128) {
+    room = ahb_calloc(1, size);
+    if (room && ahb_get_free_size() < 3504) { free(room); room = NULL; }
+    if (room) break;
+  }
+  if (!room && ram >= 256) room = ram_calloc(1, size = ram);
   if (room) gwenesis_vdp_set_queue(room, (int)(size / 4));
 }
 
