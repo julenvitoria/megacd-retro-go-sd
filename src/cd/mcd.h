@@ -26,6 +26,12 @@ int mcd_state_load(FILE *f, int *extra, unsigned int extra_size);
 void mcd_state_loaded(void);          /* what follows from the new state */
 void mcd_stream_release(void);        /* closes the open track until it is read again */
 void mcd_bram_check(void);            /* formats a blank backup RAM */
+/* the backup RAM cartridge: a file of 8 to 512 KB (cd_cart.c) */
+int cd_cart_plug(const char *path);   /* 1: there is one; before mcd_init(), or cd_cart_init() and a reset after it */
+int cd_cart_make(const char *path);   /* a new one, 128 KB, formatted */
+int cd_cart_flush(void);              /* what is not in the file yet */
+void cd_cart_frame(void);             /* every frame: the same, a second after the last write */
+void cd_cart_init(void);
 unsigned char *mcd_bram(void);         /* the 8 KB backup RAM */
 extern unsigned char mcd_bram_written; /* 60 at each write to it */
 

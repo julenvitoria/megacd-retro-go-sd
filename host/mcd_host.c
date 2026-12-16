@@ -24,6 +24,7 @@
  * (who changes a word RAM long), -DMCD_PCTRACE (last PCs of both CPUs).
  */
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -321,6 +322,11 @@ int main(int argc, char **argv) {
             mem.wram[0] = apart.w0; mem.wram[1] = apart.w1;
         }
         for (int b = 0; b < 16; b++) mem.pcm_ram[b] = &mcd_pcm[b << 12];
+        if (getenv("MCD_CART")) {   /* the backup RAM cartridge: a file, made if it is not there */
+            const char *cart = getenv("MCD_CART");
+            if (access(cart, 0)) fprintf(stderr, "new cartridge: %d\n", cd_cart_make(cart));
+            fprintf(stderr, "cartridge: %d\n", cd_cart_plug(cart));
+        }
         mcd_init(&mem, mode_pal, mode_pal ? GWENESIS_AUDIO_FREQ_PAL : GWENESIS_AUDIO_FREQ_NTSC);
         if (strcmp(argv[1], "-")) {
             int r = mcd_load_cd(argv[1]);
@@ -386,6 +392,7 @@ int main(int argc, char **argv) {
         }
         if (getenv("MCD_SWAP") && fr == atoi(getenv("MCD_SWAP_AT"))) mcd_swap_cd(getenv("MCD_SWAP"));
         run_frame();
+        if (mcd) cd_cart_frame();
         unsigned len = lines_per_frame * VDP_CYCLES_PER_LINE / AUDIO_FREQ_DIVISOR;
         static int16_t mix[2048];
         for (unsigned i = 0; i < len; i++) {

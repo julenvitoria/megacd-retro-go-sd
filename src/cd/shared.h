@@ -168,6 +168,7 @@ void error(char *fmt, ...);
 
 #include "scd.h"
 
+void mcd_bram_format(unsigned char *at, int size);   /* mcd.c: the last 64 bytes of a backup RAM */
 void mcd_maps_changed(void);   /* mcd.c: the Thumb-2 core's page maps */
 
 #endif /* _SHARED_H_ */

@@ -41,8 +41,8 @@
 typedef struct 
 {
   uint8 reserved[0x80];  /* reserved for ROM cartridge infos (see md_cart.h) */
-  /* GW_MCD: no ROM/RAM cartridge in the cartridge port (8 MB + 64 KB area
-   * dropped); boot is always from CD and id is 0. See cd_cart.c. */
+  /* GW_MCD: no ROM cartridge (8 MB area dropped): boot is always from CD. The
+   * RAM cartridge is in a file. See cd_cart.c. */
   uint8 boot;            /* cartridge boot mode (0x00: boot from CD with ROM/RAM cartridge enabled, 0x40: boot from ROM cartridge with CD enabled) */
   uint8 id;              /* RAM cartridge ID (related to RAM size, 0 if disabled) */
   uint8 prot;            /* RAM cartridge write protection */
@@ -51,3 +51,8 @@ typedef struct
 
 /* Function prototypes */
 extern void cd_cart_init(void);
+/* GW_MCD: the backup RAM cartridge, a file (cd_cart.c) */
+extern int cd_cart_plug(const char *path);
+extern int cd_cart_make(const char *path);
+extern int cd_cart_flush(void);
+extern void cd_cart_frame(void);

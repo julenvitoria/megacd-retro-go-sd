@@ -30,6 +30,18 @@ Lo que el juego guarda en la memoria del Mega-CD se conserva en
 discos). Se escribe un segundo después de que el juego guarde: espera ese segundo
 antes de apagar.
 
+### El cartucho de memoria
+
+Algunos juegos necesitan el cartucho de memoria del Mega-CD para guardar (Nobunaga
+no Yabou: Haouden). Abre el menú, entra en Opciones, elige **Cartucho RAM** y luego
+**Reset**. Cada juego tiene el suyo: un archivo de 128 KB que acaba en `.cart`, junto
+a su `.sram`, ya formateado. La pantalla de memoria de la BIOS también puede copiar
+las partidas a él y al revés.
+
+Elegir otra vez la opción lo quita sin borrarlo (el archivo pasa a acabar en
+`.cart.off`), y otra más lo vuelve a poner. También vale un cartucho de 8 a 512 KB de
+otro emulador si le das ese nombre.
+
 ### Los estados de Retro-Go
 
 «Guardar y Continuar», «Guardar y Salir» y «Volver a Cargar Guardado» guardan y
@@ -60,7 +72,6 @@ También valen los dos en la misma carpeta. El número es de una cifra (1 a 9).
 
 ## Qué falta
 
-- El cartucho de memoria para partidas.
 - El mando de 6 botones, el segundo mando y los CD+G.
 - Velocidad en los juegos más pesados.
 

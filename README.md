@@ -28,6 +28,17 @@ What a game saves in the Mega-CD's memory is kept in `/data/megacd/`, an 8 KB
 `.sram` file for each game (the same for all its discs). It is written one second
 after the game saves: give it that second before switching off.
 
+### The RAM cartridge
+
+Some games need the Mega-CD's RAM cartridge to save (Nobunaga no Yabou: Haouden).
+Open the menu, go to Options, choose **RAM cartridge** and then **Reset**. Each
+game has its own: a 128 KB file that ends in `.cart`, next to its `.sram`, already
+formatted. The BIOS's memory screen can also copy the saves to it and back.
+
+Choosing the option again takes it out without deleting it (the file then ends in
+`.cart.off`), and once more puts it back. A cartridge of 8 to 512 KB from another
+emulator also works if you give it that name.
+
 ### Retro-Go's save states
 
 "Save & Continue", "Save & Quit" and "Reload" keep the game at the exact point
@@ -57,7 +68,6 @@ Both in the same folder works too. The number has one digit (1 to 9).
 
 ## What is missing
 
-- The backup RAM cartridge.
 - The 6-button pad, the second pad and CD+G.
 - Speed in the heaviest games.
 

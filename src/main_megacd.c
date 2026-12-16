@@ -651,7 +651,9 @@ static void megacd_bram_load(void)
 
 static void megacd_bram_save(void)
 {
-  if (!bram_loaded || !mcd_bram_written) return;
+  if (!bram_loaded) return;
+  cd_cart_flush();
+  if (!mcd_bram_written) return;
   char path[300], tmp[300];
   uint32_t t = HAL_GetTick();
   bram_path(path, sizeof path, "");
@@ -668,6 +670,58 @@ static void megacd_bram_save(void)
   }
   printf("MEGACD: saves %s: %s, %lu ms\n", path, ok ? "written" : "NOT WRITTEN", (unsigned long)(HAL_GetTick() - t));
   mcd_bram_written = ok ? 0 : 255;             /* again in four seconds */
+}
+
+/* ---- the backup RAM cartridge (src/cd/cd_cart.c) ----
+ * A file beside the game's saves: ".cart" instead of ".sram". The pause menu
+ * puts it (a new one, or the one that was taken out) and takes it out
+ * (".cart.off"): nothing is deleted. The game sees it after a reset. */
+static const gw_i18n_entry_t md_cart[] = {
+  { "en", "RAM cartridge" }, { "es", "Cartucho RAM" }, { "fr", "Cartouche RAM" },
+  { "pt", "Cartucho RAM" }, { "de", "RAM-Modul" }, { "it", "Cartuccia RAM" }, GW_I18N_END };
+static const gw_i18n_entry_t md_yes[] = {
+  { "en", "Yes" }, { "es", "Si" }, { "fr", "Oui" }, { "pt", "Sim" }, { "de", "Ja" }, { "it", "Si" }, GW_I18N_END };
+static const gw_i18n_entry_t md_no[] = {
+  { "en", "No" }, { "fr", "Non" }, { "pt", "Nao" }, { "de", "Nein" }, GW_I18N_END };
+static char cart_str[8];
+static bool cart_in;
+
+static void cart_path(char path[300])
+{
+  bram_path(path, 290, "");
+  strcpy(strrchr(path, '.'), ".cart");
+}
+
+static void megacd_cart_load(void)
+{
+  static char path[300];
+  cart_path(path);
+  cart_in = cd_cart_plug(path);
+  if (cart_in) printf("MEGACD: cartridge %s\n", path);
+}
+
+static bool megacd_submenu_cart(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
+{
+  (void)repeat;
+  if (event == ODROID_DIALOG_ENTER || event == ODROID_DIALOG_PREV || event == ODROID_DIALOG_NEXT) {
+    char path[300], off[310];
+    cart_path(path);
+    snprintf(off, sizeof off, "%s.off", path);
+    if (cart_in) {
+      cd_cart_flush();
+      rg_storage_rename(path, off);
+    } else if (!rg_storage_rename(off, path)) {
+      *strrchr(path, '/') = 0;
+      rg_storage_mkdir(path);
+      path[strlen(path)] = '/';
+      cd_cart_make(path);
+    }
+    megacd_cart_load();
+    cd_cart_init();
+    mcd_maps_changed();
+  }
+  snprintf(option->value, sizeof cart_str, "%s", gw_i18n(cart_in ? md_yes : md_no));
+  return false;
 }
 
 /* ---- save states (src/cd/mcd_state.c): about 1 MB each ---- */
@@ -984,6 +1038,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 
   { extern uint32_t mcd_xip_delta; printf("MEGACD: xip delta %08lx\n", (unsigned long)mcd_xip_delta); }
   power_on();
+  megacd_cart_load();
   mcd_init(&mem, mode_pal, gwenesis_audio_freq);
   megacd_vdp_queue();
   megacd_memory_report();
@@ -1026,6 +1081,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 #ifdef MCD_PROF
       {301, "Profiler", prof_str, 1, &megacd_submenu_prof},
 #endif
+      {304, gw_i18n(md_cart), cart_str, 1, &megacd_submenu_cart},
       {302, gw_i18n(md_disc), disc_str, 1, &megacd_submenu_disc},
       ODROID_DIALOG_CHOICE_LAST};
     if (!disc_next) {                            /* a game on one disc */
@@ -1044,6 +1100,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 #endif
 
     megacd_frame();
+    cd_cart_frame();
     if (mcd_bram_written == 1) megacd_bram_save();
     else if (mcd_bram_written) mcd_bram_written--;
 #ifdef MCD_HUD

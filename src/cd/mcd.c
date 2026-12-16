@@ -108,12 +108,24 @@ static const uint8 brm_format[0x40] =
   0x52,0x41,0x4d,0x5f,0x43,0x41,0x52,0x54,0x52,0x49,0x44,0x47,0x45,0x5f,0x5f,0x5f
 };
 
+/* the last 64 bytes of one of size bytes */
+void mcd_bram_format(uint8 *at, int size)
+{
+  int i, n = size / 64 - 3;
+  memcpy(at, brm_format, 0x40);
+  for (i = 0x10; i < 0x18; i += 2)
+  {
+    at[i] = n >> 8;
+    at[i + 1] = n;
+  }
+}
+
 void mcd_bram_check(void)
 {
   if (memcmp(scd.bram + 0x2000 - 0x20, brm_format + 0x20, 0x20))
   {
     memset(scd.bram, 0x00, 0x200);
-    memcpy(scd.bram + 0x2000 - 0x40, brm_format, 0x40);
+    mcd_bram_format(scd.bram + 0x2000 - 0x40, 0x2000);
   }
 }
 
