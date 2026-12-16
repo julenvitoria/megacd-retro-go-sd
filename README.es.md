@@ -87,7 +87,14 @@ También valen los dos en la misma carpeta. El número es de una cifra (1 a 9).
 ## Qué falta
 
 - El mando de 6 botones, el segundo mando y los CD+G.
-- Velocidad en los juegos más pesados.
+
+## Velocidad
+
+Medida en la consola mientras se juega, con el sonido puesto: Sonic CD, Final
+Fight CD, SoulStar, Silpheed, AH-3 Thunderstrike y Battlecorps van a toda
+velocidad y se dibujan todas las imágenes. En las fases del coche de Batman
+Returns, lo más pesado que se ha probado, a veces 1 de cada 100 se queda sin
+dibujar; la velocidad no cambia. De cada juego solo se ha probado una parte.
 
 ## Qué hay
 

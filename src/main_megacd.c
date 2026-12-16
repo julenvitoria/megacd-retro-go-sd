@@ -164,12 +164,13 @@ static bool megacd_memory(void)
   return true;
 }
 
-/* What nobody took: the words written to the VRAM while lines wait to be drawn */
+/* What nobody took: the words written to the VRAM while lines wait to be drawn.
+ * 2 KB stay for the C library: an open file and its 1 KB buffer, and names. */
 static void megacd_vdp_queue(void)
 {
   size_t size = ahb_get_free_size() & ~7u;
-  if (size < 1024 + 256) return;
-  size -= 1024;
+  if (size < 2048 + 256) return;
+  size -= 2048;
   if (size > 4096) size = 4096;
   void *room = ahb_calloc(1, size);
   if (room) gwenesis_vdp_set_queue(room, (int)(size / 4));
@@ -619,11 +620,16 @@ static bool megacd_submenu_disc(odroid_dialog_choice_t *option, odroid_dialog_ev
 #define BRAM_SIZE 0x2000
 static bool bram_loaded;
 
-static void bram_path(char *out, size_t size, const char *ext)
+static bool bram_path(char *out, size_t size, const char *ext)
 {
   char path[256];
   if (!disc_find(1, path)) snprintf(path, sizeof path, "%s", ACTIVE_FILE->path);
-  snprintf(out, size, "%s%s", odroid_system_get_path(ODROID_PATH_SAVE_SRAM, path), ext);
+  char *sram = odroid_system_get_path(ODROID_PATH_SAVE_SRAM, path);   /* strdup()ed: ours to free */
+  out[0] = 0;
+  if (!sram) return false;
+  snprintf(out, size, "%s%s", sram, ext);
+  free(sram);
+  return true;
 }
 
 static bool bram_read(const char *path)
@@ -656,8 +662,10 @@ static void megacd_bram_save(void)
   if (!mcd_bram_written) return;
   char path[300], tmp[300];
   uint32_t t = HAL_GetTick();
-  bram_path(path, sizeof path, "");
-  bram_path(tmp, sizeof tmp, ".new");
+  if (!bram_path(path, sizeof path, "") || !bram_path(tmp, sizeof tmp, ".new")) {
+    mcd_bram_written = 255;                    /* no memory: again in four seconds */
+    return;
+  }
   *strrchr(path, '/') = 0;
   rg_storage_mkdir(path);
   path[strlen(path)] = '/';
@@ -686,17 +694,17 @@ static const gw_i18n_entry_t md_no[] = {
 static char cart_str[8];
 static bool cart_in;
 
-static void cart_path(char path[300])
+static bool cart_path(char path[300])
 {
-  bram_path(path, 290, "");
+  if (!bram_path(path, 290, "")) return false;
   strcpy(strrchr(path, '.'), ".cart");
+  return true;
 }
 
 static void megacd_cart_load(void)
 {
   static char path[300];
-  cart_path(path);
-  cart_in = cd_cart_plug(path);
+  cart_in = cart_path(path) && cd_cart_plug(path);
   if (cart_in) printf("MEGACD: cartridge %s\n", path);
 }
 
@@ -705,7 +713,7 @@ static bool megacd_submenu_cart(odroid_dialog_choice_t *option, odroid_dialog_ev
   (void)repeat;
   if (event == ODROID_DIALOG_ENTER || event == ODROID_DIALOG_PREV || event == ODROID_DIALOG_NEXT) {
     char path[300], off[310];
-    cart_path(path);
+    if (!cart_path(path)) return false;
     snprintf(off, sizeof off, "%s.off", path);
     if (cart_in) {
       cd_cart_flush();

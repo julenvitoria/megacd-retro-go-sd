@@ -82,7 +82,14 @@ Both in the same folder works too. The number has one digit (1 to 9).
 ## What is missing
 
 - The 6-button pad, the second pad and CD+G.
-- Speed in the heaviest games.
+
+## Speed
+
+Measured on the console while playing, with the sound on: Sonic CD, Final Fight
+CD, SoulStar, Silpheed, AH-3 Thunderstrike and Battlecorps run at full speed and
+every picture is drawn. In the car stages of Batman Returns, the heaviest one
+tried, 1 in 100 is not drawn at times; the speed does not change. Only a part of
+each game has been tried.
 
 ## What is here
 
