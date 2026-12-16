@@ -648,7 +648,7 @@ static void megacd_bram_load(void)
   char path[300];
   bram_path(path, sizeof path, "");
   if (!bram_read(path)) {
-    bram_path(path, sizeof path, ".new");      /* switched off between the two steps below */
+    bram_path(path, sizeof path, ".new");      /* switched off between the last two steps below */
     if (!bram_read(path)) memset(mcd_bram(), 0, BRAM_SIZE);
   }
   mcd_bram_check();
@@ -656,30 +656,70 @@ static void megacd_bram_load(void)
   bram_loaded = true;
 }
 
+/* A save is done in steps, some frames apart for the sound to catch up: all at once it
+ * stopped the game for 0.3 seconds (now, as long as the card takes for one of them).
+ * 0: none under way. */
+static uint8_t bram_step, bram_wait, bram_again;
+static FILE *bram_file;
+static void megacd_bram_save(void);
+
+static void megacd_bram_step(void)
+{
+  char path[300], tmp[300];
+  bool ok = bram_path(path, sizeof path, "") && bram_path(tmp, sizeof tmp, ".new");
+  const int step = bram_step++;
+  bram_wait = 12;
+  if (!ok) { }                                 /* (no memory) */
+  else if (step == 0) {
+    *strrchr(path, '/') = 0;
+    rg_storage_mkdir(path);
+    path[strlen(path)] = '/';
+    bram_file = fopen(tmp, "wb");
+    ok = bram_file != NULL;
+    mcd_bram_written = 0;
+  } else if (step <= 4) {
+    if (mcd_bram_written) {                    /* the game is at it again: from the start, when it ends */
+      fclose(bram_file);
+      bram_file = NULL;
+      bram_step = 0;
+      if (++bram_again == 4) megacd_bram_save();
+      return;
+    }
+    ok = fwrite(mcd_bram() + (step - 1) * (BRAM_SIZE / 4), 1, BRAM_SIZE / 4, bram_file) == BRAM_SIZE / 4;
+  } else if (step == 5) {
+    ok = !fclose(bram_file);
+    bram_file = NULL;
+  } else if (step == 6) {
+    remove(path);
+  } else {
+    ok = rg_storage_rename(tmp, path);
+    bram_step = bram_again = 0;
+    if (ok) mcd_bram_drive = 0;
+  }
+  if (!ok) {
+    if (bram_file) fclose(bram_file);
+    bram_file = NULL;
+    bram_step = 0;
+    mcd_bram_written = 255;                    /* again in four seconds */
+  }
+  if (!bram_step) printf("MEGACD: saves %s: %s\n", path, ok ? "written" : "NOT WRITTEN");
+}
+
+/* all of it, now */
 static void megacd_bram_save(void)
 {
   if (!bram_loaded) return;
   cd_cart_flush();
-  if (!mcd_bram_written) return;
-  char path[300], tmp[300];
-  uint32_t t = HAL_GetTick();
-  if (!bram_path(path, sizeof path, "") || !bram_path(tmp, sizeof tmp, ".new")) {
-    mcd_bram_written = 255;                    /* no memory: again in four seconds */
-    return;
-  }
-  *strrchr(path, '/') = 0;
-  rg_storage_mkdir(path);
-  path[strlen(path)] = '/';
-  FILE *f = fopen(tmp, "wb");
-  bool ok = f && fwrite(mcd_bram(), 1, BRAM_SIZE, f) == BRAM_SIZE;
-  if (f && fclose(f)) ok = false;
-  if (ok) {
-    remove(path);
-    ok = rg_storage_rename(tmp, path);
-  }
-  printf("MEGACD: saves %s: %s, %lu ms\n", path, ok ? "written" : "NOT WRITTEN", (unsigned long)(HAL_GetTick() - t));
-  mcd_bram_written = ok ? 0 : 255;             /* again in four seconds */
-  if (ok) mcd_bram_drive = 0;
+  while (bram_step) megacd_bram_step();        /* the one under way */
+  if (mcd_bram_written) do megacd_bram_step(); while (bram_step);
+}
+
+static void megacd_bram_frame(void)
+{
+  if (mcd_bram_written > 1) mcd_bram_written--;
+  if (bram_step) {
+    if (!--bram_wait) megacd_bram_step();
+  } else if (mcd_bram_written == 1) megacd_bram_step();
 }
 
 /* on leaving or sleeping. The card is switched off then, and the files that
@@ -1129,8 +1169,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 
     megacd_frame();
     cd_cart_frame();
-    if (mcd_bram_written == 1) megacd_bram_save();
-    else if (mcd_bram_written) mcd_bram_written--;
+    megacd_bram_frame();
 #ifdef MCD_HUD
     megacd_log_frame(++mcd_emu_frame);
 #endif
