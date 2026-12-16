@@ -274,32 +274,77 @@ FILE *mcd_stream_open(const char *fname)
  * (Batman Returns: 21) kept every one open, and each open file takes ~2 KB
  * of the small AHB heap -- the 68000 RAM then no longer fitted. A track is
  * a name and a position; its file is opened when it is read (the drive
- * reads one track at a time). FatFs ignores case. */
+ * reads one track at a time). FatFs ignores case.
+ *
+ * Everything is read 8 KB at a time in whole card sectors: CD audio takes
+ * 3 KB of a track every frame and a game's data 2 KB a sector, at any
+ * offset. The firmware's C library reads a file in pieces of its buffer's
+ * size, 1 KB, each one an order to the card: ours is that buffer. */
+#define RA_SIZE 8192
 void *mcd_alloc(size_t size);
 static mcd_vfile *vf_cur;
 static FILE *vf_fp;
 static long vf_fp_pos;
+static uint8 ra[RA_SIZE] __attribute__((aligned(32)));
+static mcd_vfile *ra_v;
+static long ra_pos, ra_len;
 
-static FILE *vf_get(mcd_vfile *v)
+static void vf_close(void)
 {
-  if (v != vf_cur) {
-    if (vf_fp) fclose(vf_fp);
-    vf_fp = fopen(v->name, "rb");
-    vf_cur = vf_fp ? v : NULL;
+  if (vf_fp) fclose(vf_fp);
+  vf_fp = NULL;
+  vf_cur = NULL;
+}
+
+static FILE *vf_open(const char *name)
+{
+  FILE *f = fopen(name, "rb");
+  if (f && !f->_bf._base)        /* setvbuf(), which the firmware does not offer */
+  {
+    f->_p = f->_bf._base = ra;
+    f->_bf._size = RA_SIZE;
+  }
+  return f;
+}
+
+/* ra: the 8 KB of the file from the card sector pos is in */
+static void ra_fill(mcd_vfile *v, long pos)
+{
+  uint8 first;
+  ra_v = NULL;
+  ra_pos = pos & ~511L;
+  if (v != vf_cur)
+  {
+    vf_close();
+    vf_fp = vf_open(v->name);
+    if (!vf_fp) return;
+    vf_cur = v;
     vf_fp_pos = -1;
-    if (!vf_fp) return NULL;
   }
-  if (vf_fp_pos != v->pos) {
-    fseek(vf_fp, v->pos, SEEK_SET);
-    vf_fp_pos = v->pos;
+  if (vf_fp_pos != ra_pos) fseek(vf_fp, ra_pos, SEEK_SET);
+  vf_fp_pos = -1;
+  if (fread(&first, 1, 1, vf_fp) != 1) return;
+  if (vf_fp->_p == ra + 1 && vf_fp->_r >= 0 && vf_fp->_r < RA_SIZE)
+  {
+    /* the library has just filled it: all of it taken */
+    ra_len = vf_fp->_r + 1;
+    vf_fp->_p += vf_fp->_r;
+    vf_fp->_r = 0;
   }
-  return vf_fp;
+  else
+  {
+    /* (not the library this knows: its own buffer, and a copy) */
+    ra[0] = first;
+    ra_len = 1 + (long)fread(ra + 1, 1, RA_SIZE - 1, vf_fp);
+  }
+  if (ra_len == RA_SIZE) vf_fp_pos = ra_pos + ra_len;
+  ra_v = v;
 }
 
 mcd_vfile *mcd_stream_open(const char *fname)
 {
-  if (vf_fp) { fclose(vf_fp); vf_fp = NULL; vf_cur = NULL; }
-  FILE *f = fopen(fname, "rb");
+  vf_close();
+  FILE *f = vf_open(fname);
   if (!f) return NULL;
   fseek(f, 0, SEEK_END);
   long size = ftell(f);
@@ -310,49 +355,27 @@ mcd_vfile *mcd_stream_open(const char *fname)
   v->size = size;
   memcpy(v->name, fname, n);
   vf_fp = f; vf_cur = v; vf_fp_pos = -1;
+  ra_v = NULL;                               /* (fseek may have used it) */
   return v;
 }
 
 size_t mcd_stream_read(void *buf, size_t size, size_t n, mcd_vfile *v)
 {
-  FILE *f = vf_get(v);
-  if (!f || !size) return 0;
-  size_t r = fread(buf, size, n, f);
-  v->pos += (long)(r * size);
-  vf_fp_pos = (r == n) ? v->pos : -1;   /* (a short read: the file position is unknown) */
-  return r;
-}
-
-/* CD audio: 3.5 KB of a track every frame, at any offset. Read ahead in
- * whole card sectors, so most frames do not touch the card. */
-#define RA_SIZE 8192
-size_t mcd_stream_read_audio(void *buf, size_t size, size_t n, mcd_vfile *v)
-{
-  static uint8 ra[RA_SIZE] __attribute__((aligned(32)));
-  static mcd_vfile *ra_v;
-  static long ra_pos, ra_len;
   size_t want = size * n, done = 0;
   while (done < want)
   {
-    long off = v->pos - ra_pos;
-    if (v != ra_v || off < 0 || off >= ra_len)
+    if (v != ra_v || v->pos < ra_pos || v->pos >= ra_pos + ra_len)
     {
-      long pos = v->pos;
-      ra_v = v;
-      ra_pos = v->pos & ~511L;
-      v->pos = ra_pos;
-      ra_len = (long)mcd_stream_read(ra, 1, RA_SIZE, v);
-      v->pos = pos;
-      off = pos - ra_pos;
-      if (off >= ra_len) break;   /* the end of the file */
+      ra_fill(v, v->pos);
+      if (v != ra_v || v->pos >= ra_pos + ra_len) break;   /* the end of the file */
     }
-    size_t k = (size_t)(ra_len - off);
+    size_t k = (size_t)(ra_pos + ra_len - v->pos);
     if (k > want - done) k = want - done;
-    memcpy((uint8 *)buf + done, ra + off, k);
+    memcpy((uint8 *)buf + done, ra + (v->pos - ra_pos), k);
     v->pos += (long)k;
     done += k;
   }
-  return done / size;
+  return size ? done / size : 0;
 }
 
 int mcd_stream_seek(mcd_vfile *v, long off, int whence)
@@ -370,22 +393,22 @@ long mcd_stream_tell(mcd_vfile *v)
 
 char *mcd_stream_gets(char *s, int n, mcd_vfile *v)
 {
-  FILE *f = vf_get(v);
-  if (!f) return NULL;
-  char *r = fgets(s, n, f);
-  if (r) { v->pos = ftell(f); vf_fp_pos = v->pos; }
-  return r;
+  int i = 0;
+  while (i < n - 1 && mcd_stream_read(s + i, 1, 1, v) == 1)
+    if (s[i++] == '\n') break;
+  s[i] = 0;
+  return i ? s : NULL;
 }
 
 /* closes the open track, until it is next read: room for another file */
 void mcd_stream_release(void)
 {
-  if (vf_fp) { fclose(vf_fp); vf_fp = NULL; vf_cur = NULL; }
+  vf_close();
 }
 
 int mcd_stream_close(mcd_vfile *v)
 {
-  if (v && v == vf_cur) { fclose(vf_fp); vf_fp = NULL; vf_cur = NULL; }
+  if (v && v == vf_cur) vf_close();
   return 0;
 }
 #endif
