@@ -12,6 +12,7 @@
  *
  * Environment (debugging; compare with host/lr_host running Genesis Plus GX):
  *   PPM_EVERY=n            write a frame every n frames (default 30)
+ *   PPM_FROM=n             and none before frame n
  *   MCD_FRAMES=1           "FRAME n" on stderr before each frame
  *   MCD_TRACE=1            CPU state and VDP registers every 30 frames
  *   MCD_PCF=1              main/sub PC after each frame
@@ -125,7 +126,6 @@ static int use_lut8;
 
 /* One frame, the shape of main_gwenesis.c (Genesis Plus GX's order). */
 static void run_frame(void) {
-    hint_pending = 0;
     screen_height = REG1_PAL ? 240 : 224;
     screen_width = REG12_MODE_H40 ? 320 : 256;
     lines_per_frame = mode_pal ? LINES_PER_FRAME_PAL : LINES_PER_FRAME_NTSC;
@@ -263,7 +263,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     int frames = argc > 3 ? atoi(argv[3]) : 600;
-    int press_at[64], press_bit[64], npress = 0;
+    static int press_at[8192], press_bit[8192];
+    int npress = 0;
     if (argc > 4) {
 #ifdef MCD_M7
         /* semihosting splits the command line on spaces: put the presses back together */
@@ -273,7 +274,7 @@ int main(int argc, char **argv) {
 #else
         char *s = strdup(argv[4]), *tok = strtok(s, " ");
 #endif
-        while (tok && npress < 64) {
+        while (tok && npress < 8192) {
             char *b = strtok(NULL, " ");
             if (!b) break;
             press_at[npress] = atoi(tok); press_bit[npress] = pad_bit(b);
@@ -284,7 +285,7 @@ int main(int argc, char **argv) {
     if (getenv("MCD_REPEAT")) {   /* button:first:step:last, for short command lines (M7) */
         char b[16]; int a0, st, a1;
         if (sscanf(getenv("MCD_REPEAT"), "%15[^:]:%d:%d:%d", b, &a0, &st, &a1) == 4)
-            for (int t = a0; t <= a1 && npress < 64; t += st) { press_at[npress] = t; press_bit[npress] = pad_bit(b); npress++; }
+            for (int t = a0; t <= a1 && npress < 8192; t += st) { press_at[npress] = t; press_bit[npress] = pad_bit(b); npress++; }
     }
     const char *bios = getenv("MCD_BIOS");
     mcd = bios != NULL;
@@ -349,6 +350,7 @@ int main(int argc, char **argv) {
     snprintf(path, sizeof path, "%s/audio.wav", argv[2]);
     wav_open(path, mode_pal ? GWENESIS_AUDIO_FREQ_PAL : GWENESIS_AUDIO_FREQ_NTSC);
     int ppm_every = getenv("PPM_EVERY") ? atoi(getenv("PPM_EVERY")) : 30;
+    int ppm_from = getenv("PPM_FROM") ? atoi(getenv("PPM_FROM")) : 0;
 #ifdef GWENESIS_MCD
     { extern int mcd_refresh_on; if (getenv("MCD_NOREFRESH")) mcd_refresh_on = 0; }
 #endif
@@ -490,7 +492,7 @@ int main(int argc, char **argv) {
             snprintf(path, sizeof path, "%s/inject.ppm", argv[2]);
             write_ppm(path);
         }
-        if ((fr + 1) % ppm_every == 0) {
+        if (fr + 1 >= ppm_from && (fr + 1) % ppm_every == 0) {
             snprintf(path, sizeof path, "%s/f%05d.ppm", argv[2], fr + 1);
             write_ppm(path);
         }

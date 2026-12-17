@@ -10,6 +10,7 @@
  *
  * Environment (debugging):
  *   PPM_EVERY=n        write a frame every n frames (default 30)
+ *   PPM_FROM=n         and none before frame n
  *   LR_PORT1/LR_PORT2  libretro device for a pad port (0x101 3-button, 0x201 6-button)
  *   LR_FRAMES=1        "FRAME n" on stderr before each frame (to line up core logs)
  *   LR_PCF=1           main/sub PC after each frame
@@ -114,10 +115,11 @@ int main(int argc, char **argv) {
     if (argc < 4) { fprintf(stderr, "usage: LR_SYSTEM=dir %s CORE.so GAME OUTDIR [FRAMES] [INPUT]\n", argv[0]); return 1; }
     sysdir = getenv("LR_SYSTEM") ? getenv("LR_SYSTEM") : ".";
     int frames = argc > 4 ? atoi(argv[4]) : 600;
-    int at[64], id[64], n = 0;
+    static int at[8192], id[8192];
+    int n = 0;
     if (argc > 5) {
         char *s = strdup(argv[5]), *t = strtok(s, " ");
-        while (t && n < 64) { char *b = strtok(NULL, " "); if (!b) break; at[n] = atoi(t); id[n] = button(b); if (id[n] >= 0) n++; t = strtok(NULL, " "); }
+        while (t && n < 8192) { char *b = strtok(NULL, " "); if (!b) break; at[n] = atoi(t); id[n] = button(b); if (id[n] >= 0) n++; t = strtok(NULL, " "); }
     }
     void *core = dlopen(argv[1], RTLD_NOW);
     if (!core) { fprintf(stderr, "%s\n", dlerror()); return 1; }
@@ -159,6 +161,7 @@ int main(int argc, char **argv) {
     unsigned br = rate * 2; memcpy(h + 24, &rate, 4); memcpy(h + 28, &br, 4); h[32] = 2; h[34] = 16; memcpy(h + 36, "data", 4);
     fwrite(h, 1, 44, wav);
     int ppm_every = getenv("PPM_EVERY") ? atoi(getenv("PPM_EVERY")) : 30;
+    int ppm_from = getenv("PPM_FROM") ? atoi(getenv("PPM_FROM")) : 0;
     for (int f = 0; f < frames; f++) {
         press_mask = 0;
         for (int i = 0; i < n; i++) if (f >= at[i] && f < at[i] + 6) press_mask |= 1u << id[i];
@@ -189,7 +192,7 @@ int main(int argc, char **argv) {
             fwrite(cram, 2, 64, o); fwrite(vsram, 2, 40, o);
             fwrite(dlsym(core, "reg"), 1, 0x20, o); fclose(o);
         }
-        if ((f + 1) % ppm_every == 0 && fw) {
+        if (f + 1 >= ppm_from && (f + 1) % ppm_every == 0 && fw) {
             snprintf(path, sizeof path, "%s/f%05d.ppm", argv[3], f + 1);
             FILE *o = fopen(path, "wb");
             fprintf(o, "P6\n%u %u\n255\n", fw, fh);
