@@ -959,7 +959,6 @@ static void megacd_frame(void)
   extern int hint_pending;
   const unsigned vint = REG12_MODE_H40 ? VINT_H40_CYCLES : VINT_H32_CYCLES;
 
-  hint_pending = 0;
   screen_height = REG1_PAL ? 240 : 224;
   screen_width = REG12_MODE_H40 ? 320 : 256;
   lines_per_frame = mode_pal ? LINES_PER_FRAME_PAL : LINES_PER_FRAME_NTSC;
