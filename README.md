@@ -25,7 +25,10 @@ work in progress: see what is missing below.
 ### CHD
 
 A `.chd` is the whole disc in one file of about half the size. The console has
-no memory for the usual ones: they have to be made with small blocks,
+no memory for the usual ones: they have to be made with small blocks. The page
+[G&W Game Prep](https://julenvitoria.github.io/game-prep-retro-go-sd/) makes them
+in the browser, with nothing to install, from the `.cue` with all its files or a
+`.zip` or `.7z` with them (there the music may be in MP3). Or with `chdman`,
 
     chdman createcd -hs 4896 -c cdzl,cdfl -i "Game.cue" -o "Game.chd"
 
