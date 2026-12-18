@@ -41,7 +41,7 @@
 #include "blip_buf.h"
 
 #if defined(USE_LIBVORBIS)
-#include <vorbis/vorbisfile.h>
+#include "vorbis_shim.h"
 #elif defined(USE_LIBTREMOR)
 #include "tremor/ivorbisfile.h"
 #endif
