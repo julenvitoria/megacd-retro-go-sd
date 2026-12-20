@@ -783,6 +783,52 @@ static bool megacd_submenu_cart(odroid_dialog_choice_t *option, odroid_dialog_ev
   return false;
 }
 
+/* "Hiss filter" in the pause menu, on unless taken off: the PCM chip's
+   low-pass (mcd.c), fourth order at 4 kHz -- chosen by ear on the console
+   (Power Rangers' videos: 5 kHz still left a "shhh", 3 kHz dulls the voices).
+   One choice for every game, kept on the card: a 0 in the file is off. */
+#define FILTER_FILE "/data/megacd/filter.bin"
+#define FILTER_HZ (-4000)
+static const gw_i18n_entry_t md_filter[] = {
+  { "en", "Hiss filter" }, { "es", "Filtro siseo" }, { "fr", "Filtre souffle" },
+  { "pt", "Filtro chiado" }, { "de", "Rauschfilter" }, { "it", "Filtro fruscio" }, GW_I18N_END };
+static char filter_str[8];
+static uint8_t filter_on = 1, filter_saved = 1;
+
+static void megacd_filter_load(void)
+{
+  FILE *f = fopen(FILTER_FILE, "rb");
+  uint8_t k;
+  if (f) {
+    if (fread(&k, 1, 1, f) == 1) filter_on = filter_saved = k != 0;
+    fclose(f);
+  }
+  mcd_pcm_lowpass(filter_on ? FILTER_HZ : 0);
+}
+
+/* after the menu, not at every press in it */
+static void megacd_filter_save(void)
+{
+  if (filter_on == filter_saved) return;
+  filter_saved = filter_on;
+  rg_storage_mkdir("/data/megacd");
+  FILE *f = fopen(FILTER_FILE, "wb");
+  if (!f) return;
+  fwrite(&filter_on, 1, 1, f);
+  fclose(f);
+}
+
+static bool megacd_submenu_filter(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
+{
+  (void)repeat;
+  if (event == ODROID_DIALOG_ENTER || event == ODROID_DIALOG_PREV || event == ODROID_DIALOG_NEXT) {
+    filter_on = !filter_on;
+    mcd_pcm_lowpass(filter_on ? FILTER_HZ : 0);
+  }
+  snprintf(option->value, sizeof filter_str, "%s", gw_i18n(filter_on ? md_yes : md_no));
+  return false;
+}
+
 /* ---- save states (src/cd/mcd_state.c): about 1 MB each ---- */
 static bool megacd_save(const char *path)
 {
@@ -1124,6 +1170,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 
   disc_look();
   megacd_keys_load();
+  megacd_filter_load();
 
   /* only now: the dialog takes memory that the sound buffers need */
   if (bios_unknown) megacd_notice(gw_i18n(md_bios_unknown), bios_path);
@@ -1148,6 +1195,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 #ifdef MCD_PROF
       {301, "Profiler", prof_str, 1, &megacd_submenu_prof},
 #endif
+      {305, gw_i18n(md_filter), filter_str, 1, &megacd_submenu_filter},
       {304, gw_i18n(md_cart), cart_str, 1, &megacd_submenu_cart},
       {302, gw_i18n(md_disc), disc_str, 1, &megacd_submenu_disc},
       ODROID_DIALOG_CHOICE_LAST};
@@ -1157,6 +1205,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     }
     common_emu_input_loop(&joystick, options, &megacd_repaint);
     megacd_keys_save();
+    megacd_filter_save();
     common_emu_input_loop_handle_turbo(&joystick);
     /* a frame is drawn or skipped (no VDP lines, no swap) to keep up with
        the sound */

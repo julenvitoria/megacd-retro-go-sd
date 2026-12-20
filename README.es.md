@@ -50,6 +50,14 @@ Lo que el juego guarda en la memoria del Mega-CD se conserva en
 discos). Se escribe un segundo después de que el juego guarde: espera ese segundo
 antes de apagar.
 
+### El filtro de siseo
+
+El chip de sonido del Mega-CD para voces y música grabada (el chip PCM) lleva un
+siseo débil que el altavoz de esta consola hace notar: un «shhh» constante en
+juegos como Mighty Morphin Power Rangers. **Filtro siseo**, en las Opciones del
+menú, lo quita; está puesto si no lo quitas, y lo que elijas vale para todos los
+juegos.
+
 ### El cartucho de memoria
 
 Algunos juegos necesitan el cartucho de memoria del Mega-CD para guardar (Nobunaga

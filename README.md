@@ -47,6 +47,13 @@ What a game saves in the Mega-CD's memory is kept in `/data/megacd/`, an 8 KB
 `.sram` file for each game (the same for all its discs). It is written one second
 after the game saves: give it that second before switching off.
 
+### The hiss filter
+
+The Mega-CD's sound chip for voices and sampled music (the PCM chip) carries a
+faint hiss, which this console's speaker brings out: a steady "shhh" in games such
+as Mighty Morphin Power Rangers. **Hiss filter**, in the menu's Options, takes it
+away; it is on unless you take it off, and the choice is kept for every game.
+
 ### The RAM cartridge
 
 Some games need the Mega-CD's RAM cartridge to save (Nobunaga no Yabou: Haouden).
