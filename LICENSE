@@ -1,0 +1,105 @@
+Mega-CD core for Game & Watch Retro-Go SD -- licence
+=====================================================
+
+This repository puts together code under different licences. Each piece keeps
+its own, listed below. Some of the pieces the core cannot do without allow
+NON-COMMERCIAL use only, and no version of the GNU GPL allows that condition,
+so the core as a whole (this repository, and any megacd.bin built from it) can
+only be passed on under the strictest of them, Genesis Plus GX's:
+
+  - it may not be sold, nor used in a commercial product or activity;
+  - a modified version must come with the complete source code of everything
+    in the binary built from it;
+  - the copyright notices and licences of every piece must go with it.
+
+No BIOS, game or other copyrighted data of Sega or of any game is included.
+
+
+1. The pieces and their licences
+--------------------------------
+
+Genesis Plus GX's Mega-CD hardware -- src/cd/scd.c, cdc.c, cdd.c, gfx.c,
+  pcm.c, cd_cart.c, mcd_main.c and their headers, shared.h; and what is
+  taken from its system.c / loadrom.c / s68kcpu.c in src/cd/mcd.c
+  Copyright (C) 1998-2003 Charles Mac Donald (original code) and
+  (C) 2012-2026 Eke-Eke (Genesis Plus GX), as the head of each file says.
+  Licence: Genesis Plus GX's own (non-commercial; complete source with a
+  modified version; keep the notice), in the head of each file.
+
+blip_buf -- src/cd/blip_buf.c, blip_buf.h, and src/cd/mcd_blip.h (the
+  buffers Genesis Plus GX keeps for it, under Genesis Plus GX's licence)
+  Copyright (C) 2003-2009 Shay Green; changes by Eke-Eke for Genesis Plus GX.
+  Licence: GNU LGPL 2.1 or later.
+
+Musashi M680x0 emulator, version 3.x -- src/m68k/
+  Copyright 1998-2001 Karl Stenerud; adapted for Gwenesis by bzhxx and
+  Sylverb. Licence: "free for any non-commercial purpose", src/m68k/readme.txt.
+
+Gwenesis, the Mega Drive emulator -- src/gwenesis/ (git submodule)
+  By bzhxx and contributors (github.com/bzhxx/gwenesis); this fork,
+  github.com/julenvitoria/gwenesis. Licence: GNU GPL version 3 or later in the
+  head of its files; its LICENSE file is the GNU AGPL version 3. It contains:
+    - Z80 emulator (src/cpus/Z80/), Copyright (C) Marat Fayzullin 1994-2007:
+      may not be distributed commercially (the head of each file);
+    - YM2612 (src/sound/ym2612.c), Copyright (C) 2001-2003 Jarek Burczynski
+      and (C) 1998 Tatsuyuki Satoh, MAME; changes by Eke-Eke: the old MAME
+      licence (non-commercial). src/ym2612_tables.h is generated from it;
+    - SN76489 (src/sound/gwenesis_sn76489.c), by Maxim, 2001-2002: no
+      licence stated in the file;
+    - its own copy of Musashi (as above).
+
+Retro-Go SD core SDK -- sdk/ (from sylverb's retro-go-sd-templates)
+  The bridge and build glue (sdk/src, sdk/tools, sdk/ld, sdk/Makefile):
+  MIT, sdk/LICENSE. The headers under sdk/include/Core come from the Game &
+  Watch Retro-Go SD firmware (github.com/sylverb/game-and-watch-retro-go-sd)
+  and keep its licence: GNU GPL version 2.
+
+CMSIS -- sdk/include/Drivers/CMSIS/
+  Copyright (c) Arm Limited. Licence: Apache 2.0 (the head of each file).
+
+STM32H7xx HAL -- sdk/include/Drivers/STM32H7xx_HAL_Driver/ and
+  sdk/include/Drivers/CMSIS/Device/ST/
+  Copyright (c) STMicroelectronics. Licence: BSD 3-Clause (the head of each
+  file, or the LICENSE file of ST's package it refers to).
+
+FatFs -- headers under sdk/include/Core/Src/porting/lib/FatFs/
+  Copyright (C) 2022 ChaN. Licence: FatFs's own (BSD-style, one clause), in
+  the head of ff.h.
+
+
+2. This project's own code: MIT
+-------------------------------
+
+Everything else in this repository was written for this core and is under the
+MIT licence below: src/main_megacd.c, src/cd/mcd_state.c, src/cd/mcd.h,
+src/cd/chd/ (the .chd reader, written anew after the
+format of MAME's chd.cpp and cdrom.cpp, BSD 3-Clause, Aaron Giles, and the
+LZMA specification, public domain, without their code), src/cpu68k/,
+src/xip_boot.c, src/xip.h, src/md_i18n.*, src/mcd_prof.h, src/main.c,
+src/asm68k.*, src/bench68k.*, src/assets/, ld/, host/, test68k/, tools/
+(tools/xip_pack.py after scummvm-retro-go-sd's), the Makefile and the
+documentation. src/main_megacd.c follows the frame loop of Gwenesis'
+main_gwenesis.c in the firmware (GNU GPL version 2), without its code; the
+parts of src/cd/mcd.c taken from Genesis Plus GX keep that licence (above).
+
+MIT License
+
+Copyright (c) 2026 julenvitoria
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -127,3 +127,12 @@ branch `cpu68k` (it copies `src/cpu68k` with `src/cpu68k/sync_from_megacd.sh`).
 - SingleStepTests/680x0 by Thomas Harte and contributors (the test data is
   not included; `make -C test68k data SST=...` converts it).
 - The SDK (`sdk/`) comes from sylverb's retro-go-sd-templates.
+
+## License
+
+This core puts together code under different licences, listed one by one in
+[LICENSE](LICENSE). Some pieces it cannot do without (Genesis Plus GX's
+Mega-CD hardware, the Z80 and YM2612 emulators, Musashi 3.x) allow
+non-commercial use only, so the whole may be shared freely but not sold or used
+commercially, and a modified version must come with all its source code. This
+project's own code is MIT. No BIOS and no game is included: use your own.
