@@ -11,6 +11,7 @@
  *   mcd_audio(fm,psg,n)  the mix of a frame, n mono samples: fm (what the chip gave) becomes
  *                     FM + PSG + PCM + CD audio
  */
+#include <math.h>
 #include "shared.h"
 #include "mcd.h"
 #include "chd/chd_file.h"
@@ -269,6 +270,33 @@ static int pcm_level(void)
   return intro && READ_BYTE(scd.bootrom, 0x1f0) == 'U' && READ_BYTE(scd.bootrom, 0x18a) == '1' ? MIX_PCM_INTRO : MIX_CD;
 }
 
+/* A low-pass on the PCM chip's output alone, before the mix (0 = off): its 8-bit
+ * stream carries a flat hiss above 5 kHz (Power Rangers' videos) that this
+ * console's speaker, loud between 4 and 8 kHz, plays as a steady "shhh"; a real
+ * Mega-CD's analogue output softens it. Butterworth, second order. */
+static int lp_hz;
+static float lp_b0, lp_b1, lp_a1, lp_a2, lp_x1, lp_x2, lp_y1, lp_y2;
+void mcd_pcm_lowpass(int hz)
+{
+  lp_x1 = lp_x2 = lp_y1 = lp_y2 = 0;
+  lp_hz = hz > 0 && mcd_rate > 2 * hz ? hz : 0;
+  if (!lp_hz) return;
+  float w = 6.2831853f * lp_hz / mcd_rate, c = cosf(w), al = sinf(w) * 0.70710678f, n = 1 + al;   /* Q = 1/sqrt(2) */
+  lp_b0 = (1 - c) / 2 / n; lp_b1 = (1 - c) / n; lp_a1 = -2 * c / n; lp_a2 = (1 - al) / n;
+}
+int mcd_pcm_lowpass_hz(void) { return lp_hz; }
+
+static void pcm_lowpass(int16_t *s, int n)
+{
+  float x1 = lp_x1, x2 = lp_x2, y1 = lp_y1, y2 = lp_y2;
+  for (int i = 0; i < n; i++) {
+    float x = s[i], y = lp_b0 * (x + x2) + lp_b1 * x1 - lp_a1 * y1 - lp_a2 * y2;
+    x2 = x1; x1 = x; y2 = y1; y1 = y;
+    s[i] = sat16((int32_t)y);
+  }
+  lp_x1 = x1; lp_x2 = x2; lp_y1 = y1; lp_y2 = y2;
+}
+
 void mcd_audio(int16_t *out, const int16_t *psg, int samples)
 {
   static int16_t buf[1100];                    /* a PAL frame: 1061 */
@@ -284,6 +312,7 @@ void mcd_audio(int16_t *out, const int16_t *psg, int samples)
   for (int b = 1; b <= 2; b++)
   {
     int n = blip_read_samples(snd.blips[b], buf, samples), k = b == 1 ? pcm_level() : MIX_CD;
+    if (b == 1 && lp_hz) pcm_lowpass(buf, n);
     for (int i = 0; i < n; i++)
       out[i] = sat16(out[i] + (buf[i] * k >> 8));   /* (mono: mcd_blip.h) */
   }

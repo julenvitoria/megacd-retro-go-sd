@@ -21,6 +21,7 @@
  *   MCD_DUMP=n             OUTDIR/vram.bin after frame n (same layout as lr_host)
  *   MCD_INJECT=f MCD_INJECT_AT=n render an lr_host VDP dump with our renderer
  *   MCD_NOREFRESH=1        no 68000 bus refresh delay on the main CPU
+ *   MCD_PCMLP=hz           a low-pass on the PCM chip alone (mcd_pcm_lowpass)
  * Build flags: -DLOG_SCD (CD register writes, INT acks), -DMCD_WATCH=offset
  * (who changes a word RAM long), -DMCD_PCTRACE (last PCs of both CPUs).
  */
@@ -328,6 +329,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "cartridge: %d\n", cd_cart_plug(cart));
         }
         mcd_init(&mem, mode_pal, mode_pal ? GWENESIS_AUDIO_FREQ_PAL : GWENESIS_AUDIO_FREQ_NTSC);
+        if (getenv("MCD_PCMLP")) mcd_pcm_lowpass(atoi(getenv("MCD_PCMLP")));   /* the PCM chip's low-pass, in Hz */
         if (strcmp(argv[1], "-")) {
             int r = mcd_load_cd(argv[1]);
             fprintf(stderr, "disc %s: %d\n", argv[1], r);

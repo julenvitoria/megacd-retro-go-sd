@@ -116,6 +116,11 @@ ifeq ($(PROF),1)
 CORE_C_DEFS += -DMCD_PROF
 endif
 
+# make PCMLP=1: "Filtro PCM" in the pause menu (no / 8 kHz / 5 kHz), to listen to (make clean when changing it)
+ifeq ($(PCMLP),1)
+CORE_C_DEFS += -DMCD_PCMLP
+endif
+
 CORE_LDSCRIPT := ld/megacd_core.ld
 # ym2612.c builds its tables with sin()/log(); xip_pack.py reads the relocations
 CORE_LDLIBS := -lm -Wl,--emit-relocs

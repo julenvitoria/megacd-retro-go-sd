@@ -407,6 +407,22 @@ static bool megacd_submenu_prof(odroid_dialog_choice_t *option, odroid_dialog_ev
 }
 #endif
 
+#ifdef MCD_PCMLP
+/* make PCMLP=1, a build to listen to: the PCM chip's low-pass (mcd.c) chosen in the pause menu */
+static char pcmlp_str[8] = "No";
+static bool megacd_submenu_pcmlp(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
+{
+  (void)repeat;
+  static const int hz[3] = { 0, 8000, 5000 };
+  int i = mcd_pcm_lowpass_hz() == 8000 ? 1 : mcd_pcm_lowpass_hz() == 5000 ? 2 : 0;
+  if (event == ODROID_DIALOG_PREV) i = (i + 2) % 3;
+  if (event == ODROID_DIALOG_NEXT) i = (i + 1) % 3;
+  if (hz[i] != mcd_pcm_lowpass_hz()) mcd_pcm_lowpass(hz[i]);
+  strcpy(option->value, i == 0 ? "No" : i == 1 ? "8 kHz" : "5 kHz");
+  return event == ODROID_DIALOG_ENTER;
+}
+#endif
+
 /* normal and highlight colours (gwenesis_vdp_gfx.c): the firmware darkens
    them into the shadows. With 128 colours an upload is cheap (the darkening
    map is a table; with 256 it was a nearest-colour search, ~3 ms a frame). */
@@ -1147,6 +1163,9 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
       {303, gw_i18n(md_i18n_keydefine), keys_str, 1, &megacd_submenu_keys},
 #ifdef MCD_PROF
       {301, "Profiler", prof_str, 1, &megacd_submenu_prof},
+#endif
+#ifdef MCD_PCMLP
+      {305, "Filtro PCM", pcmlp_str, 1, &megacd_submenu_pcmlp},
 #endif
       {304, gw_i18n(md_cart), cart_str, 1, &megacd_submenu_cart},
       {302, gw_i18n(md_disc), disc_str, 1, &megacd_submenu_disc},
