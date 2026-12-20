@@ -21,7 +21,7 @@
  *   MCD_DUMP=n             OUTDIR/vram.bin after frame n (same layout as lr_host)
  *   MCD_INJECT=f MCD_INJECT_AT=n render an lr_host VDP dump with our renderer
  *   MCD_NOREFRESH=1        no 68000 bus refresh delay on the main CPU
- *   MCD_PCMLP=hz           a low-pass on the PCM chip alone (mcd_pcm_lowpass)
+ *   MCD_PCMLP=hz           a low-pass on the PCM chip alone (mcd_pcm_lowpass; -hz = 4th order)
  * Build flags: -DLOG_SCD (CD register writes, INT acks), -DMCD_WATCH=offset
  * (who changes a word RAM long), -DMCD_PCTRACE (last PCs of both CPUs).
  */

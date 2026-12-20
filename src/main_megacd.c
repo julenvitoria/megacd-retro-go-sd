@@ -409,16 +409,19 @@ static bool megacd_submenu_prof(odroid_dialog_choice_t *option, odroid_dialog_ev
 
 #ifdef MCD_PCMLP
 /* make PCMLP=1, a build to listen to: the PCM chip's low-pass (mcd.c) chosen in the pause menu */
-static char pcmlp_str[8] = "No";
+static char pcmlp_str[16] = "No";
 static bool megacd_submenu_pcmlp(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
 {
   (void)repeat;
-  static const int hz[3] = { 0, 8000, 5000 };
-  int i = mcd_pcm_lowpass_hz() == 8000 ? 1 : mcd_pcm_lowpass_hz() == 5000 ? 2 : 0;
-  if (event == ODROID_DIALOG_PREV) i = (i + 2) % 3;
-  if (event == ODROID_DIALOG_NEXT) i = (i + 1) % 3;
+  static const int hz[4] = { 0, 5000, -4000, -3000 };
+  static const char *const name[4] = { "No", "5 kHz", "4 kHz fuerte", "3 kHz fuerte" };
+  int i = 0;
+  while (i < 3 && hz[i] != mcd_pcm_lowpass_hz()) i++;
+  if (hz[i] != mcd_pcm_lowpass_hz()) i = 0;
+  if (event == ODROID_DIALOG_PREV) i = (i + 3) % 4;
+  if (event == ODROID_DIALOG_NEXT) i = (i + 1) % 4;
   if (hz[i] != mcd_pcm_lowpass_hz()) mcd_pcm_lowpass(hz[i]);
-  strcpy(option->value, i == 0 ? "No" : i == 1 ? "8 kHz" : "5 kHz");
+  strcpy(option->value, name[i]);
   return event == ODROID_DIALOG_ENTER;
 }
 #endif
