@@ -904,7 +904,12 @@ def gen_dbcc(g):
                 'add r2, r3, #1',
                 'cbz r2, %s' % expired,
                 'ldrsh r3, [r5]',
-                'add r5, r5, r3')
+                'add r5, r5, r3',
+                # Mega-CD (Genesis Plus GX): a loop with a count is not an idle
+                # poll. The SUB-CPU BIOS waits for DSR with BTST / DBNE and a
+                # count of $800; stopped there, nothing woke it (Sonic MegaMix
+                # hung at "Now Loading...").
+                '#ifdef GWENESIS_MCD', 'mov r1, #0', 'str r1, [r4, #OFF_POLLDET]', '#endif')
             h.cycles(10)
             h.dispatch(check=True)
             h.e(expired + ':', 'add r5, r5, #2')
