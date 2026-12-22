@@ -311,6 +311,20 @@ void m68k_set_irq_delay(unsigned int int_level)
   /* Check interrupt mask to process IRQ  */
   m68ki_check_interrupts(); /* Level triggered (IRQ) */
 }
+#else
+/* The Thumb-2 core cannot run an instruction from inside another one: it leaves
+ * after the one that writes to the VDP, and cpu68k_run() does the rest. If it is
+ * masked, or the CPU is not running, the level is enough. */
+void m68k_set_irq_delay(unsigned int int_level)
+{
+  if (int_level << 8 <= FLAG_INT_MASK || !m68ki_cpu.cycle_end)
+  {
+    CPU_INT_LEVEL = int_level << 8;
+    return;
+  }
+  irq_latency = int_level << 8;
+  m68ki_cpu.cycle_end = m68ki_cpu.cycles;
+}
 #endif /* !CPU68K */
 
 #ifdef CPU68K
@@ -647,6 +661,11 @@ void m68k_set_irq(unsigned int int_level)
   m68k_cur = &m68k; cur_m68k_set_irq(int_level); m68k_cur = prev;
 }
 
+void m68k_set_irq_delay(unsigned int int_level)
+{
+  m68ki_cpu_core *prev = m68k_cur;
+  m68k_cur = &m68k; cur_m68k_set_irq_delay(int_level); m68k_cur = prev;
+}
 
 void m68k_run(unsigned int cycles)
 {

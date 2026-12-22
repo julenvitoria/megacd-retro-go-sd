@@ -161,8 +161,8 @@ void cpu68k_write32(unsigned a, unsigned v) {
 typedef struct { uint32 pc; uint16 n, w[HC_MAX]; } hc_block_t;
 /* After a jump the assembly reads the next opcode, and only then looks at the
  * cycles: from here that is up to 64 KB before or after. .bss.hcbuf is where
- * all of it is RAM (ld/megacd_core.ld). */
-static hc_block_t hc_blocks[HC_BLOCKS + HC_SUB] __attribute__((section(".bss.hcbuf")));
+ * all of it is RAM (ld/megacd_core.ld). [HC_BLOCKS]: run_irq_delay()'s. */
+static hc_block_t hc_blocks[HC_BLOCKS + 1 + HC_SUB] __attribute__((section(".bss.hcbuf")));
 const uint16 cpu68k_nofetch[2];          /* where the assembly's PC waits for this */
 
 /* words of an effective address' extension */
@@ -199,11 +199,12 @@ static inline __attribute__((always_inline)) unsigned op_words(unsigned op) {
     }
 }
 
-/* Copies the block at pc; returns its words. src: the bank's words, every
- * other one of the 2M layout, or NULL to go through the handlers. */
-static __attribute__((noinline,section(".xtext.hc"))) unsigned hc_copy(uint16 *d, unsigned pc, const uint16 *src) {
+/* Copies the block at pc, up to the first instruction past max words; returns
+ * its words. src: the bank's words, every other one of the 2M layout, or NULL
+ * to go through the handlers. */
+static __attribute__((noinline,section(".xtext.hc"))) unsigned hc_copy(uint16 *d, unsigned pc, const uint16 *src, unsigned max) {
     unsigned n = 0;
-    while (n < HC_WORDS) {
+    while (n < max) {
         unsigned op = src ? src[2 * n] : cpu68k_read16(pc + 2 * n), k = op_words(op);
         if (!op && n) break;                     /* (a 0000 ends the block: alone in the next) */
         d[n++] = op;
@@ -219,7 +220,7 @@ static void run_handler_code(void) {
     uintptr_t (*maps)[256] = m68ki_cpu.asm_maps;
     unsigned int (*rd)(unsigned int) = m68ki_cpu.memory_map[bank].read16;
     unsigned k = (pc >> 1) ^ (pc >> 5);
-    hc_block_t *h = &hc_blocks[m68k_cur == &m68k ? k % HC_BLOCKS : HC_BLOCKS + k % HC_SUB];
+    hc_block_t *h = &hc_blocks[m68k_cur == &m68k ? k % HC_BLOCKS : HC_BLOCKS + 1 + k % HC_SUB];
     const uint16 *src = NULL;
     unsigned i = 0;
     if ((rd == bank_ram_0_read16 || rd == bank_ram_1_read16) && (pc & 0xffff) < 0x10000 - 2 * HC_MAX) {
@@ -229,13 +230,32 @@ static void run_handler_code(void) {
     }
     if (!i || i != h->n) {
         h->pc = pc;
-        h->n = hc_copy(h->w, pc, src);
+        h->n = hc_copy(h->w, pc, src, HC_WORDS);
     }
     uintptr_t e = (uintptr_t)h->w - pc;
     maps[2][bank] = e;
     m68ki_cpu.cycle_end = m68ki_cpu.cycles + 1;  /* spent by the first instruction */
     cpu68k_exec();
     if (maps[2][bank] == e) maps[2][bank] = 0;
+}
+
+/* An interrupt that the program itself has just let in (m68k_set_irq_delay())
+ * comes after one more instruction, as in Genesis Plus GX (Fatal Rewind, Sesame
+ * Street Counting Cafe). The assembly has left after the write to the VDP: the
+ * next instruction runs here, alone, from a buffer as above. */
+static __attribute__((noinline,section(".xtext.hc"))) void run_irq_delay(void) {
+    unsigned pc = REG_PC & 0xffffff, bank = pc >> 16;
+    uintptr_t (*maps)[256] = m68ki_cpu.asm_maps, map = maps[2][bank], e;
+    uint16 *w = hc_blocks[HC_BLOCKS].w;
+    hc_copy(w, pc, NULL, 1);
+    maps[2][bank] = e = (uintptr_t)w - pc;
+    m68ki_cpu.cycle_end = m68ki_cpu.cycles + 1;
+    CPU_INT_LEVEL = 0;                       /* (not inside it, if it is a RTE or a MOVE to SR) */
+    cpu68k_exec();
+    if (maps[2][bank] == e) maps[2][bank] = map;
+    CPU_INT_LEVEL = m68ki_cpu.irq_latency;
+    m68ki_cpu.irq_latency = 0;
+    m68ki_check_interrupts();
 }
 #endif
 
@@ -264,6 +284,9 @@ void cpu68k_run(unsigned int cycles) {
         else
 #endif
         cpu68k_exec();
+#ifdef GWENESIS_MCD
+        if (m68ki_cpu.irq_latency) run_irq_delay();
+#endif
 #ifdef MCD_HUD
         {   /* debug: the first absurd cycle count after a run */
             extern unsigned mcd_dbg_bad[4], mcd_emu_frame;
