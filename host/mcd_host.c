@@ -65,7 +65,7 @@ int16_t gwenesis_ym2612_buffer[GWENESIS_AUDIO_BUFFER_CAPACITY];
 int ym2612_index, ym2612_clock;
 extern unsigned char gwenesis_vdp_regs[0x20];
 extern unsigned short gwenesis_vdp_status;
-extern int screen_width, screen_height, hint_pending, mode_pal;
+extern int screen_width, screen_height, hint_pending, mode_pal, gwenesis_vdp_vint_at;
 extern unsigned char button_state[3];
 
 static unsigned char host_pad = 0xff;
@@ -133,11 +133,17 @@ static void run_frame(void) {
     sn76489_clock = 0; sn76489_index = 0;
 
     const unsigned vint = REG12_MODE_H40 ? VINT_H40_CYCLES : VINT_H32_CYCLES;
-    gwenesis_vdp_status = (gwenesis_vdp_status & ~0x0112u) | STATUS_VBLANK;
-    gwenesis_vdp_status ^= STATUS_ODDFRAME;
+    const unsigned field = gwenesis_vdp_regs[12] & 2 ? ~gwenesis_vdp_status & STATUS_ODDFRAME : 0;
+    gwenesis_vdp_status = (gwenesis_vdp_status & ~0x0112u) | STATUS_VBLANK | field;
     scan_line = screen_height;
+    if (hint_counter == 0) {
+        hint_pending = 1;
+        if (REG0_LINE_INTERRUPT) m68k_update_irq(4);
+    }
     if (!skip_first_vint) {
+        gwenesis_vdp_vint_at = (int)(system_clock + vint);
         run_cpus_to(system_clock + vint);
+        gwenesis_vdp_vint_at = 0x7FFFFFFF;
         gwenesis_vdp_status |= STATUS_VIRQPENDING;
         if (REG1_VBLANK_INTERRUPT) m68k_set_irq(6);
         z80_irq_pulse((int)(system_clock + vint));

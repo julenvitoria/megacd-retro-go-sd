@@ -1039,7 +1039,7 @@ static void megacd_frame(void)
   extern unsigned char gwenesis_vdp_regs[0x20];
   extern unsigned short gwenesis_vdp_status;
   extern int screen_width, screen_height;
-  extern int hint_pending;
+  extern int hint_pending, gwenesis_vdp_vint_at;
   const unsigned vint = REG12_MODE_H40 ? VINT_H40_CYCLES : VINT_H32_CYCLES;
 
   screen_height = REG1_PAL ? 240 : 224;
@@ -1057,15 +1057,22 @@ static void megacd_frame(void)
   sn76489_index = 0;
   mcd_frame_start();
 
-  gwenesis_vdp_status = (unsigned short)((gwenesis_vdp_status & (unsigned short)~0x0112u) | STATUS_VBLANK);
-  gwenesis_vdp_status ^= STATUS_ODDFRAME;
+  /* (the field bit: 0, or every other frame in the interlaced modes) */
+  unsigned int field = gwenesis_vdp_regs[12] & 2 ? ~gwenesis_vdp_status & STATUS_ODDFRAME : 0;
+  gwenesis_vdp_status = (unsigned short)((gwenesis_vdp_status & (unsigned short)~0x0112u) | STATUS_VBLANK | field);
 
   /* first vblank line (VINT, after a delay): the main CPU alone up to the
      interrupt, as Genesis Plus GX */
   scan_line = screen_height;
+  if (hint_counter == 0) {               /* (the line counter also counts this one) */
+    hint_pending = 1;
+    if (REG0_LINE_INTERRUPT) m68k_update_irq(4);
+  }
   if (!skip_first_vint) {
+    gwenesis_vdp_vint_at = (int)(system_clock + vint);
     m68k_run((int)(system_clock + vint));
     z80_run((int)(system_clock + vint));
+    gwenesis_vdp_vint_at = 0x7FFFFFFF;
     gwenesis_vdp_status |= STATUS_VIRQPENDING;
     if (REG1_VBLANK_INTERRUPT) m68k_set_irq(6);
     z80_irq_pulse((int)(system_clock + vint));
