@@ -1550,6 +1550,25 @@ h_cold:
     ldr r2, [r4, #OFF_CYCLES]
     sub r6, r1, r2
     sub r6, r6, #1
+#ifdef GWENESIS_MCD
+    .if \read == 0
+    /* A DMA of the VDP may have spent the run: what comes after it belongs to
+     * the next line (Mortal Kombat's film: that line's vertical scroll). The
+     * next opcode is read from a 0000, that leaves (h_zero): no check there. */
+    cmp r6, #0
+    bge 1f
+    ldr r1, [sp, #4]
+    ubfx r1, r1, #16, #8
+    cmp r1, #0xC0
+    bne 1f
+    ldr r1, [r4, #OFF_PCBIAS]
+    sub r1, r5, r1              @ m68k.pc
+    ldr r5, =cpu68k_nofetch
+    sub r1, r5, r1
+    str r1, [r4, #OFF_PCBIAS]
+1:
+    .endif
+#endif
     ldr r3, [sp, #12]
     msr APSR_nzcvq, r3
     .if \read
