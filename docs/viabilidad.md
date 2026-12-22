@@ -8,7 +8,7 @@ velocidad? `McdProbe.bin` (una homebrew de Retro-Go SD) mide las dos.
 | Memoria | Tamaño | Notas |
 |---|---:|---|
 | RAM de programa (PRG-RAM) | 512 KB | la del 68000 secundario |
-| Word RAM | 256 KB | en modo 1M son dos mitades de 128 KB: pueden ir en sitios distintos |
+| Word RAM | 256 KB | de una pieza: hay código que cruza de una mitad a la otra (Sol-Feace) |
 | RAM de ondas del PCM (RF5C164) | 64 KB | se ve por ventanas de 4 KB: puede ir troceada |
 | RAM del 68000 principal (Mega Drive) | 64 KB | |
 | VRAM | 64 KB | |
@@ -24,8 +24,8 @@ y el lector.
 
 | Zona | KB | Para qué |
 |---|---:|---|
-| RAM_EMU | 724 | PRG-RAM (512) + media Word RAM (128) |
-| Extra del modo de paleta (LUT8) | 150 | la otra media Word RAM (128) |
+| RAM_EMU | 724 | PRG-RAM (512) y, al final, el propio core (72) |
+| Extra del modo de paleta (LUT8) | 150 | seguido de RAM_EMU: Word RAM (256) a caballo de las dos zonas |
 | DTCM | 104 | VRAM (64) + RAM del Z80 y pequeñas |
 | AHB | 79 | RAM del 68000 principal (64) |
 | **Datos en total** | **1.057** | |

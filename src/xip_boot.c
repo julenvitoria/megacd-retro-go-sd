@@ -3,8 +3,8 @@
  * after scummvm-retro-go-sd's src/boot.c.
  *
  * The firmware loads the RAM image and the ITCM segment and jumps to
- * gnw_core_entry (sdk gw_core_entry.S), which branches here
- * (GNW_CORE_ENTRY_TARGET). Before anything in the XIP image may run:
+ * gnw_core_entry (sdk gw_core_entry.S), which branches to core_start.S
+ * (GNW_CORE_ENTRY_TARGET): it moves the RAM image to its place and comes here. Before anything in the XIP image may run:
  *
  *  1. find our own .bin in /cores (the footer tools/xip_pack.py appended
  *     carries a build id),
@@ -32,7 +32,7 @@
 #include "gw_core_bridge.h"
 #include "xip.h"
 
-extern uint8_t __RAM_EMU_START__[], __RAM_EMU_END__[];
+extern uint8_t __RAM_EMU_START__[], __CORE_HI_START__[], __CORE_HI_END__[];   /* ld/megacd_core.ld */
 
 /* firmware, via the bridge */
 uint8_t *odroid_overlay_cache_file_in_flash_relocate_cancellable(const char *file_path, uint32_t *file_size_p,
@@ -124,10 +124,10 @@ int app_main_megacd(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 {
 	if (!find_core()) return mcd_main_no_xip(1);
 
-	/* the bitmaps go to the top of RAM_EMU (above the image, nothing lives there yet) */
+	/* the bitmaps go below the RAM image (nothing lives there yet) */
 	uint32_t xip_bytes = (g_foot.xip_size / 4 + 7) / 8;
-	uint8_t *tmp = __RAM_EMU_END__ - ((xip_bytes + g_foot.ram_relocs_size + g_foot.itcm_relocs_size + 64) & ~7u);
-	if (tmp < (uint8_t *)&__CORE_BSS_END__) return mcd_main_no_xip(2);
+	uint8_t *tmp = __CORE_HI_START__ - ((xip_bytes + g_foot.ram_relocs_size + g_foot.itcm_relocs_size + 64) & ~7u);
+	if (tmp < __RAM_EMU_START__) return mcd_main_no_xip(2);
 	g_xip_bits = tmp;
 	uint8_t *ram_bits = tmp + xip_bytes;
 	uint8_t *itcm_bits = ram_bits + g_foot.ram_relocs_size;
@@ -144,15 +144,14 @@ int app_main_megacd(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 	uint32_t delta = (uint32_t)file + g_foot.xip_offset - g_foot.xip_vma;
 	mcd_xip_delta = delta;
 
-	/* the RAM image (__RAM_EMU_START__ .. __CORE_CODE_END__) and the ITCM segment */
-	relocate_loaded((uint32_t *)__RAM_EMU_START__,
-	                ((uintptr_t)&__CORE_CODE_END__ - (uintptr_t)__RAM_EMU_START__) / 4, ram_bits, delta);
+	/* the RAM image and the ITCM segment */
+	relocate_loaded((uint32_t *)__CORE_HI_START__, (uint32_t)(__CORE_HI_END__ - __CORE_HI_START__) / 4, ram_bits, delta);
 	if (g_foot.itcm_relocs_size)
 		relocate_loaded((uint32_t *)g_foot.itcm_vma, g_foot.itcm_relocs_size * 8, itcm_bits, delta);
 
 	/* the RAM image is code too: drop what the caches hold of it */
 	__asm volatile("dsb");
-	for (uint32_t a = (uintptr_t)__RAM_EMU_START__ & ~31u; a < (uintptr_t)&__CORE_CODE_END__; a += 32)
+	for (uint32_t a = (uintptr_t)__CORE_HI_START__ & ~31u; a < (uintptr_t)__CORE_HI_END__; a += 32)
 		*(volatile uint32_t *)0xE000EF68 = a;          /* DCCMVAC */
 	__asm volatile("dsb");
 	*(volatile uint32_t *)0xE000EF50 = 0;              /* ICIALLU */

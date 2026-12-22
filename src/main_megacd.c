@@ -6,8 +6,9 @@
  * build this is checked against). The code runs from external flash (XIP,
  * src/xip_boot.c); the RAM is the Mega-CD's:
  *
- *   RAM_EMU (after this image)  PRG-RAM 512 KB, Word RAM $00000-$1FFFF, PCM RAM
- *   LCD bonus (LUT8 mode)       Word RAM $20000-$3FFFF
+ *   LCD bonus (LUT8 mode)
+ *   and RAM_EMU, in one piece   PRG-RAM 512 KB, Word RAM 256 KB, PCM RAM; this
+ *                               image at the end (ld/megacd_core.ld)
  *   DTCM                        VRAM
  *   AHB                         the 68000 RAM, the YM2612 tables
  *
@@ -90,7 +91,7 @@ static odroid_gamepad_state_t joystick;
 
 /* Free RAM, in the order mcd_alloc() tries it. All of it is zeroed. */
 typedef struct { const char *name; uint8_t *p; size_t left; } mcd_region_t;
-static mcd_region_t regions[3];   /* LCD bonus tail, SmartRun SRAM, ITCM tail */
+static mcd_region_t regions[3];   /* what is left after this image, SmartRun SRAM, what the big blocks leave */
 
 static void *region_alloc(mcd_region_t *r, size_t size)
 {
@@ -103,14 +104,13 @@ static void *region_alloc(mcd_region_t *r, size_t size)
 }
 
 /* Everything that is not one of the big blocks: DTCM first (zero wait), then
- * the small regions, then RAM_EMU, then AHB. Never freed. */
+ * the regions, then AHB. Never freed. */
 void *mcd_alloc(size_t size)
 {
   size = (size + 7) & ~7u;
   void *p = NULL;
   if (size <= dtc_get_free_size()) p = dtc_calloc(1, size);
   for (int i = 0; !p && i < 3; i++) p = region_alloc(&regions[i], size);
-  if (!p && size <= ram_get_free_size()) p = ram_calloc(1, size);
   if (!p && size <= ahb_get_free_size()) p = ahb_calloc(1, size);
   if (!p) printf("MEGACD: out of memory (%u bytes)\n", (unsigned)size);
   return p;
@@ -143,52 +143,55 @@ static bool megacd_memory(void)
   (void)RCC->AHB4ENR;
   regions[1] = (mcd_region_t){ "SRD", (uint8_t *)SRD_SRAM_BASE, 32 * 1024 };
 
-  printf("MEGACD: free: LUT8 bonus %u KB, RAM_EMU %u KB, AHB %u KB, DTCM %u KB, ITCM %u KB\n",
-         (unsigned)(bonus_size >> 10), (unsigned)(ram_get_free_size() >> 10),
-         (unsigned)(ahb_get_free_size() >> 10), (unsigned)(dtc_get_free_size() >> 10),
-         (unsigned)(itc_get_free_size() >> 10));
-
-  if (!bonus || bonus_size < 0x20000) return false;
-  mem.wram[1] = bonus;
-  regions[0] = (mcd_region_t){ "bonus", bonus + 0x20000, bonus_size - 0x20000 };
+  /* From the LCD's bonus to this image: the bonus ends where RAM_EMU starts,
+     and the firmware put there only what core_start.S has moved already. The
+     Word RAM and the PRG-RAM must each be in one piece: the 68000s run code,
+     and read longs, across their banks. */
+  extern uint8_t __RAM_EMU_START__[], __RAM_EMU_END__[], __CORE_HI_START__[], __CORE_HI_BSS_END__[];
+  if (!bonus || bonus + bonus_size != __RAM_EMU_START__) return false;
+  ram_start = (uint32_t)(uintptr_t)__RAM_EMU_END__;      /* nothing there for ram_malloc() */
+  regions[0] = (mcd_region_t){ "tail", __CORE_HI_BSS_END__, (size_t)(__RAM_EMU_END__ - __CORE_HI_BSS_END__) };
+  regions[2] = (mcd_region_t){ "RAM", bonus, (size_t)(__CORE_HI_START__ - bonus) };
+  printf("MEGACD: free: RAM %u KB, AHB %u KB, DTCM %u KB, ITCM %u KB\n",
+         (unsigned)(regions[2].left >> 10), (unsigned)(ahb_get_free_size() >> 10),
+         (unsigned)(dtc_get_free_size() >> 10), (unsigned)(itc_get_free_size() >> 10));
   /* (not the ITCM pool: on gwemu itc_malloc() handed out the start of ITCM,
      where the 68000 core's segment is) */
 
   VRAM = dtc_calloc(1, 0x10000);
-  mem.prg_ram = ram_calloc(1, 0x80000);
-  mem.wram[0] = ram_calloc(1, 0x20000);
-  if (!VRAM || !mem.prg_ram || !mem.wram[0]) return false;
+  mem.prg_ram = region_alloc(&regions[2], 0x80000);
+  mem.wram = region_alloc(&regions[2], 0x40000);       /* (after it, as the SUB-CPU sees them) */
+  if (!VRAM || !mem.prg_ram || !mem.wram) return false;
   mcd_alloc_state();   /* hot: DTCM, after the VRAM */
   for (int b = 0; b < 16; b++)
     if (!(mem.pcm_ram[b] = mcd_alloc(0x1000))) return false;
-  mcd_alloc_tables();  /* the LCD's tail has just their size left */
+  mcd_alloc_tables();
   return true;
 }
 
 /* What nobody took: the words written to the VRAM while lines wait to be drawn.
- * From DTCM or RAM_EMU, the one with more left. The AHB heap is the firmware's
+ * From DTCM or the RAM, the one with more left. The AHB heap is the firmware's
  * too: its menu of saved games asks for 2136 bytes there (and faults if it does
  * not get them) with a file open, 1032 more, and a card with many cores leaves
  * little of it. So nothing small goes there, unless 12 KB stay free. */
 #define AHB_LEAVE (12 * 1024)
 static void megacd_vdp_queue(void)
 {
-  size_t dtc = dtc_get_free_size() & ~7u, ram = ram_get_free_size() & ~7u;
+  size_t dtc = dtc_get_free_size() & ~7u, ram = regions[2].left & ~7u;
   size_t size;
   void *room;
   ram = ram > 256 ? ram - 256 : 0;
   if (ahb_get_free_size() >= AHB_LEAVE + 4096 + 8) room = ahb_calloc(1, size = 4096);
   else if (dtc >= ram) room = dtc_calloc(1, size = dtc < 4096 ? dtc : 4096);
-  else room = ram_calloc(1, size = ram < 4096 ? ram : 4096);
+  else room = region_alloc(&regions[2], size = ram < 4096 ? ram : 4096);
   if (room && size >= 256) gwenesis_vdp_set_queue(room, (int)(size / 4));
 }
 
 static void megacd_memory_report(void)
 {
-  printf("MEGACD: bytes left: RAM_EMU %u, AHB %u, DTCM %u, bonus %u, SRD %u, ITCM %u\n",
-         (unsigned)(ram_get_free_size()), (unsigned)(ahb_get_free_size()),
-         (unsigned)(dtc_get_free_size()), (unsigned)(regions[0].left),
-         (unsigned)(regions[1].left), (unsigned)(regions[2].left));
+  printf("MEGACD: bytes left: RAM %u, tail %u, AHB %u, DTCM %u, SRD %u\n",
+         (unsigned)(regions[2].left), (unsigned)(regions[0].left), (unsigned)(ahb_get_free_size()),
+         (unsigned)(dtc_get_free_size()), (unsigned)(regions[1].left));
 }
 
 /* ------------------------------------------------------------------ */
@@ -437,7 +440,7 @@ static void megacd_log_frame(unsigned frame)
 {
   if (frame < MCD_LOG_FROM || frame > MCD_LOG_TO || (frame - MCD_LOG_FROM) % MCD_LOG_STEP) return;
   extern unsigned char *M68K_RAM;
-  uint32_t w = fnv(fnv(2166136261u, mem.wram[0], 0x20000), mem.wram[1], 0x20000);
+  uint32_t w = fnv(2166136261u, mem.wram, 0x40000);
   uint32_t p = fnv(2166136261u, mem.prg_ram, 0x80000);
   uint32_t r = fnv(2166136261u, M68K_RAM, 0x10000);
   memmove(log_lines[0], log_lines[1], sizeof log_lines[0] * 7);

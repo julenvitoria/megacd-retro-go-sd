@@ -92,8 +92,8 @@ void mcd_init(const mcd_mem_t *mem, int pal, int samplerate)
   /* the big memories (mcd.h) */
   scd.bootrom = (uint8 *)mem->bios;
   scd.prg_ram = mem->prg_ram;
-  scd.wram[0] = mem->wram[0];
-  scd.wram[1] = mem->wram[1];
+  scd.wram[0] = mem->wram;
+  scd.wram[1] = mem->wram + 0x20000;
   for (int b = 0; b < 16; b++) scd.pcm_hw.ram[b] = mem->pcm_ram[b];
 
   /* SUB-CPU: same code as the main CPU, its own context and maps */

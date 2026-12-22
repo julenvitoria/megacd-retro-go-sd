@@ -73,7 +73,7 @@ typedef struct
   uint8 *bootrom;             /* 128K internal BOOT ROM (read-only: may be in flash) */
   uint8 *prg_ram;             /* 512K PRG-RAM */
   uint8 *wram[2];             /* 256K Word RAM, kept once in its 2M layout: [0] = $00000-$1FFFF,
-                                 [1] = $20000-$3FFFF (two 128K blocks, anywhere). In 1M mode
+                                 [1] = $20000-$3FFFF, which follows it (mcd.h). In 1M mode
                                  bank b is every other word of it (WRAM_1M): no copy on a mode
                                  switch, and no second 256K as Genesis Plus GX has. */
   uint8 bram[0x2000];         /* 8K Backup RAM */

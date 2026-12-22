@@ -6,8 +6,13 @@
  *  RAM image  (.core_entry + .data + .bss in RAM_EMU) -- what the firmware
  *             loads like any core: the entry, the XIP boot (src/xip_boot.c),
  *             the firmware bridge and the C side of the 68000 core, plus
- *             all writable data. Kept small: the Mega-CD's PRG-RAM (512 KB)
- *             and half its Word RAM come right after it.
+ *             all writable data. Loaded at the start of RAM_EMU, it moves
+ *             itself to the end (src/core_start.S): the LCD's 150 KB of
+ *             bonus end where RAM_EMU starts, and with nothing in between
+ *             the Word RAM is 256 KB in one piece and the PRG-RAM 512 KB in
+ *             another. They have to be: the 68000 core's program counter is
+ *             a host address (Sol-Feace has code across $220000, the middle
+ *             of the Word RAM).
  *  ITCM image (.core_itcm) -- the 68000 core's entry, exits and hottest
  *             handlers (section .cpu68k_itcm, chosen by tools/gen68k.py).
  *  XIP image  (.xip, linked at XIP_VMA) -- all the rest of the code and the
@@ -24,6 +29,9 @@ INCLUDE gnw_itcm_core.ld
 
 XIP_VMA = 0x98000000;
 
+/* room for .data + .bss, at the end of the RAM (HUD builds need more) */
+__CORE_HI_START__ = __RAM_EMU_END__ - (DEFINED(CORE_HI_SIZE) ? CORE_HI_SIZE : 72K);
+
 MEMORY
 {
   RAM_EMU (xrw) : ORIGIN = __RAM_EMU_START__, LENGTH = __RAM_EMU_LENGTH__
@@ -34,18 +42,31 @@ MEMORY
 PHDRS
 {
   text PT_LOAD FLAGS(5);
-  data PT_LOAD FLAGS(6);
+  data PT_LOAD FLAGS(7);
   itcm PT_LOAD FLAGS(5);
   xip  PT_LOAD FLAGS(5);
 }
 
 SECTIONS
 {
+  /* what the firmware jumps to: src/core_start.S copies the rest to its place.
+     Nothing of this is used after that. */
   .core_entry __RAM_EMU_START__ :
   {
     KEEP(*(.core_entry))
+    KEEP(*(.core_start))
     KEEP(*(.gw_core_bridge_probe))
-    . = ALIGN(4);
+    . = ALIGN(8);
+    /* plain C: no constructors */
+    __CORE_INIT_ARRAY_START__ = .;
+    __CORE_INIT_ARRAY_END__ = .;
+  } >RAM_EMU :text
+
+  /* The RAM image proper, code and data (the SDK's Makefile takes .core_entry
+     and .data to the .bin). Loaded after .core_entry, runs at the end of the
+     RAM: see the top of this file. */
+  .data __CORE_HI_START__ : AT(LOADADDR(.core_entry) + SIZEOF(.core_entry))
+  {
     /* resident: runs while the flash is being programmed, or is called
        from the 68000 core's assembly on every slow access */
     *xip_boot.o(.text* .rodata*)
@@ -58,19 +79,9 @@ SECTIONS
     *(.text.scd_write_word_)
     *(.glue_7) *(.glue_7t)
     . = ALIGN(4);
-    /* plain C: no constructors */
-    __CORE_INIT_ARRAY_START__ = .;
-    KEEP(*(SORT(.init_array.*)))
-    KEEP(*(.init_array*))
-    __CORE_INIT_ARRAY_END__ = .;
-  } >RAM_EMU :text
-
-  .data :
-  {
-    . = ALIGN(4);
     *(.data*)
-    . = ALIGN(4);
-    __CORE_CODE_END__ = .;
+    . = ALIGN(8);
+    __CORE_HI_END__ = .;
   } >RAM_EMU :data
 
   .bss (NOLOAD) :
@@ -79,11 +90,15 @@ SECTIONS
     *(.bss*)
     *(COMMON)
     . = ALIGN(8);
+    __CORE_HI_BSS_END__ = .;
   } >RAM_EMU :data
 
-  __CORE_BSS_END__ = .;
+  /* as the firmware sees it: what it loads, with no .bss (core_start.S) */
+  __CORE_HI_LOAD__ = LOADADDR(.data);
+  __CORE_CODE_END__ = LOADADDR(.data) + SIZEOF(.data);
+  __CORE_BSS_END__ = __CORE_CODE_END__;
 
-  ASSERT(__CORE_BSS_END__ <= __RAM_EMU_END__, "Error: RAM image does not fit in RAM_EMU")
+  ASSERT(__CORE_HI_BSS_END__ <= __RAM_EMU_END__, "Error: the RAM image does not fit in CORE_HI_SIZE")
 
   /* ITCM: VMA in ITCM, LMA after the RAM image's payload; pack_core.py finds
      the __CORE_ITCM_* symbols and makes it a segment the firmware loads. */
@@ -121,7 +136,7 @@ SECTIONS
 
   /DISCARD/ :
   {
-    *(.ARM.exidx*) *(.ARM.extab*) *(.eh_frame*) *(.fini_array*) *(.fini) *(.init)
+    *(.init_array*) *(.ARM.exidx*) *(.ARM.extab*) *(.eh_frame*) *(.fini_array*) *(.fini) *(.init)
     *(.preinit_array*) *(.comment) *(.ARM.attributes)
   }
 }

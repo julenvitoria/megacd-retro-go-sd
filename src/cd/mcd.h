@@ -8,7 +8,8 @@
 typedef struct {
   const unsigned char *bios;   /* 128 KB BOOT ROM (read only: may be in flash) */
   unsigned char *prg_ram;      /* 512 KB */
-  unsigned char *wram[2];      /* Word RAM: 2 x 128 KB, $00000-$1FFFF and $20000-$3FFFF */
+  unsigned char *wram;         /* Word RAM, 256 KB. In one piece, as the PRG-RAM: the 68000 core's PC is a
+                                  host address, and code runs across the 128 KB (Sol-Feace) */
   unsigned char *pcm_ram[16];  /* 64 KB, in 4 KB pieces (each anywhere) */
 } mcd_mem_t;
 

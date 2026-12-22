@@ -81,7 +81,9 @@ def main():
     elf = Elf(open(a.elf, 'rb').read())
     syms = {n: v for n, v, _ in elf.symbols()}
     xip_lo, xip_hi = syms['__xip_start'], syms['__xip_end']
-    ram_lo, ram_hi = syms['__SVM_RAM_START__' if a.engine else '__RAM_EMU_START__'], syms['__CORE_CODE_END__']
+    # the RAM image runs at the end of the RAM (ld/megacd_core.ld); .core_entry,
+    # which only moves it there, has nothing to relocate (checked below)
+    ram_lo, ram_hi = syms['__CORE_HI_START__'], syms['__CORE_HI_END__']
     xi, xs = elf.section('.xip')
     image = bytearray(elf.d[xs['off']:xs['off'] + xs['size']])
     assert xs['addr'] == xip_lo and len(image) == xip_hi - xip_lo, 'unexpected .xip layout'
@@ -89,7 +91,7 @@ def main():
     # the RAM image as it will sit in memory, to read linked values out of it
     ram = bytearray(ram_hi - ram_lo)
     ram_sections = []
-    for name in ('.core_entry', '.data'):
+    for name in ('.data',):
         i, s = elf.section(name)
         ram[s['addr'] - ram_lo:s['addr'] - ram_lo + s['size']] = elf.d[s['off']:s['off'] + s['size']]
         ram_sections.append((i, s))
@@ -147,6 +149,11 @@ def main():
                 tgt = (off + v) & 0xFFFFFFFF if typ == R_ARM_REL32 else None
                 if tgt is not None and in_xip(tgt) != (xip_lo <= off < xip_hi) and typ == R_ARM_REL32:
                     errors.append('PC-relative data across images at 0x%08x' % off)
+
+    ei, es = elf.section('.core_entry')
+    for off, typ in elf.rels(ei):
+        if typ == R_ARM_ABS32 and in_xip(struct.unpack_from('<I', elf.d, es['off'] + off - es['addr'])[0]):
+            errors.append('.core_entry points into XIP at 0x%08x' % off)
 
     # long-branch veneers: "ldr.w pc, [pc, #-0]" + address word
     for name, value, _ in elf.symbols():

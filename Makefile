@@ -15,11 +15,13 @@
 PROJECT_KIND ?= core
 
 CORE_NAME  := megacd
-CORE_ENTRY := app_main_megacd
+# src/core_start.S, which goes on to app_main_megacd (src/xip_boot.c)
+CORE_ENTRY := core_start
 ROM_DIRNAME := megacd
 BUILD_ID   := 0x4D434431                 # "MCD1": tells this core's .bin apart in /cores
 
 G := src/gwenesis/src
+comma := ,
 
 #######################################
 # 68000: Musashi + the Thumb-2 core, one jump table in flash
@@ -36,7 +38,7 @@ CPU68K_GEN := $(shell mkdir -p $(GEN_DIR)/new && \
 ifneq ($(CPU68K_GEN),ok)
 $(error cpu68k: generating the core failed)
 endif
-CORE_ASM_SOURCES := $(GEN_DIR)/cpu68k_gen.S
+CORE_ASM_SOURCES := $(GEN_DIR)/cpu68k_gen.S src/core_start.S
 CORE_ASFLAGS := -I$(GEN_DIR)
 
 CORE_C_SOURCES := \
@@ -108,17 +110,20 @@ $(CPU68K_DEFS)
 # make HUD=1: frame counter (16 bits) in the top-left corner, for gwemu runs
 ifeq ($(HUD),1)
 CORE_C_DEFS += -DMCD_HUD $(HUD_DEFS)
+CORE_HI_SIZE := 80K
 endif
 
 # make PROF=1: "Profiler" in the pause menu, where the time of a frame goes
 # (make clean when changing it)
 ifeq ($(PROF),1)
 CORE_C_DEFS += -DMCD_PROF
+CORE_HI_SIZE := 80K
 endif
 
 CORE_LDSCRIPT := ld/megacd_core.ld
 # ym2612.c builds its tables with sin()/log(); xip_pack.py reads the relocations
-CORE_LDLIBS := -lm -Wl,--emit-relocs
+# (.data has code: ld/megacd_core.ld)
+CORE_LDLIBS := -lm -Wl,--emit-relocs -Wl,--no-warn-rwx-segments $(if $(CORE_HI_SIZE),-Wl$(comma)--defsym=CORE_HI_SIZE=$(CORE_HI_SIZE))
 
 PACKED_BIN  := $(CORE_NAME).bin
 PAD_LOGO    := src/assets/pad.png
