@@ -47,37 +47,6 @@ unsigned int mcd_master_clock = MCLOCK_NTSC;
 static uintptr_t s68k_maps[3][256];
 #endif
 
-/* ---- SUB-CPU /DTACK wait (GPGX s68kcpu.c) ----
- * A SUB-CPU access to Word-RAM that the MAIN-CPU owns waits until the
- * MAIN-CPU gives it back. GPGX stops the SUB-CPU and runs the held
- * instruction again then; the Thumb-2 core cannot go back to the start of an
- * instruction, so here the access is lost and the CPU just waits.
- * GW_MCD: one case is not lost. When the MAIN-CPU writes DMNA to give
- * Word-RAM to the SUB-CPU, it first catches the SUB-CPU up (mcd_main.c);
- * an access the SUB-CPU makes in that catch-up only waits for this very
- * write, so it is made at once (returns 1). Mortal Kombat asks the MAIN-CPU
- * for Word-RAM and reads a table there right after: with the access lost it
- * got $FFFF, unpacked the wrong place and crashed after the fighter select. */
-#define STOP_LEVEL_WAIT 4
-int s68k_wram_coming;
-int s68k_pulse_wait(unsigned int address, unsigned int write_access)
-{
-  (void)address; (void)write_access;
-  if (s68k_wram_coming)
-    return 1;
-  if (!(s68k.stopped & STOP_LEVEL_WAIT))
-  {
-    s68k.stopped |= STOP_LEVEL_WAIT;
-    s68k.cycles = s68k.cycle_end;
-  }
-  return 0;
-}
-
-void s68k_clear_wait(void)
-{
-  s68k.stopped &= ~STOP_LEVEL_WAIT;
-}
-
 /* ---- setup ---- */
 static int mcd_rate;
 

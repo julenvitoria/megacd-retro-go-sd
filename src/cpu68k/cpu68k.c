@@ -244,7 +244,12 @@ void cpu68k_run(unsigned int cycles) {
         return;
     }
     m68ki_set_address_error_trap()
+#ifdef CPU68K_MULTI
+    extern int m68k_run_cut;    /* src/cd/s68k_hold.c */
+    while (m68ki_cpu.cycles < cycles && !m68k_run_cut) {
+#else
     while (m68ki_cpu.cycles < cycles) {
+#endif
         m68ki_cpu.cycle_end = cycles;
 #ifdef GWENESIS_MCD
         unsigned int before = m68ki_cpu.cycles;

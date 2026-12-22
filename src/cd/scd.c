@@ -101,8 +101,9 @@ static void s68k_unused_16_w(unsigned int address, unsigned int data)
 /* Locked area (cause SUB-CPU to wait for /DTACK assertion)    */
 /*--------------------------------------------------------------------------*/
 
-/* (with s68k_pulse_wait() at 1, Word-RAM is being given to the SUB-CPU: the
- * access goes to Word-RAM, whose pages stay in the map while it is locked) */
+/* (s68k_pulse_wait() comes back with 1 when Word-RAM was given to the
+ * SUB-CPU: the access is made then. Its pages stay in the map while it is
+ * locked, for s68k_hold_settle()) */
 static void s68k_lockup_w_8 (unsigned int address, unsigned int data)
 {
 #ifdef LOGERROR

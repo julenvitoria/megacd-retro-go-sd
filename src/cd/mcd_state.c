@@ -99,6 +99,7 @@ int mcd_state_save(FILE *f, unsigned int disc, int *extra, unsigned int extra_si
 {
   state_header_t h = { { 'M', 'C', 'D', 'S' }, MCD_STATE_VERSION, 0, disc, { 0 } };
   uint32 end = MCD_STATE_END;
+  s68k_hold_settle();
   sf = f;
   state_bad = 0;
   state_bios(h.bios);
@@ -144,6 +145,7 @@ int mcd_state_check(FILE *f, unsigned int *disc)
 int mcd_state_load(FILE *f, int *extra, unsigned int extra_size)
 {
   uint32 end = 0;
+  s68k_hold_drop();
   sf = f;
   state_bad = 0;
   fseek(f, sizeof(state_header_t), SEEK_SET);

@@ -7,6 +7,8 @@
     *(.text.scd_update)
     *(.text.m68k_run)
     *(.text.s68k_run)
+    *(.text.s68k_hold_run)
+    *(.text.s68k_co_run)
     *(.text.mcd_line)
     *(.text.m68ki_set_sr)
     *(.text.gfx_update)

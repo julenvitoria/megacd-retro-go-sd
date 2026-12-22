@@ -68,6 +68,7 @@ src/cd/mcd.c \
 src/cd/mcd_main.c \
 src/cd/mcd_state.c \
 src/cd/pcm.c \
+src/cd/s68k_hold.c \
 src/cd/scd.c \
 src/main_megacd.c \
 src/xip_boot.c \

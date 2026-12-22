@@ -353,7 +353,12 @@ void m68k_run(unsigned int cycles)
   error("[%d][%d] m68k run to %d cycles (%x), irq mask = %x (%x)\n", v_counter, m68ki_cpu.cycles, cycles, m68ki_cpu.pc,FLAG_INT_MASK, CPU_INT_LEVEL);
 #endif
 
+#ifdef CPU68K_MULTI
+  extern int m68k_run_cut;                /* src/cd/s68k_hold.c */
+  while (m68ki_cpu.cycles < cycles && !m68k_run_cut)
+#else
   while (m68ki_cpu.cycles < cycles)
+#endif
   {
     /* Set tracing accodring to T1. */
     m68ki_trace_t1() /* auto-disable (see m68kcpu.h) */
@@ -734,11 +739,13 @@ void s68k_set_irq(unsigned int int_level)
 }
 
 
+extern void s68k_hold_run(void (*run)(unsigned int), unsigned int cycles);   /* src/cd/s68k_hold.c */
+extern void s68k_hold_drop(void);
 void s68k_run(unsigned int cycles)
 {
   PROF_ENTER(PROF_SUB);
   m68ki_cpu_core *prev = m68k_cur;
-  m68k_cur = &s68k; cur_m68k_run(cycles); m68k_cur = prev;
+  m68k_cur = &s68k; s68k_hold_run(cur_m68k_run, cycles); m68k_cur = prev;
   PROF_LEAVE();
 }
 
@@ -766,6 +773,7 @@ void s68k_init(void)
 void s68k_pulse_reset(void)
 {
   m68ki_cpu_core *prev = m68k_cur;
+  s68k_hold_drop();
   m68k_cur = &s68k; cur_m68k_pulse_reset(); m68k_cur = prev;
 }
 

@@ -49,11 +49,11 @@ FILE *mcd_stream_open(const char *fname);
 
 #include "m68k.h"
 
-/* SUB-CPU /DTACK wait (mcd.c): 1 when Word-RAM is being given to the SUB-CPU and the
- * access can be made */
-int s68k_pulse_wait(unsigned int address, unsigned int write_access);
-extern int s68k_wram_coming;   /* a MAIN-CPU write giving Word-RAM to the SUB-CPU is being made */
+/* SUB-CPU /DTACK wait: Word-RAM that the MAIN-CPU owns (s68k_hold.c) */
+int s68k_pulse_wait(unsigned int address, unsigned int write_access);   /* returns 1 when the access can be made */
 void s68k_clear_wait(void);
+void s68k_hold_drop(void);
+void s68k_hold_settle(void);
 
 #include "macros.h"
 
