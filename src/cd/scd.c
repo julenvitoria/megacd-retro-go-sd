@@ -101,12 +101,20 @@ static void s68k_unused_16_w(unsigned int address, unsigned int data)
 /* Locked area (cause SUB-CPU to wait for /DTACK assertion)    */
 /*--------------------------------------------------------------------------*/
 
+/* (with s68k_pulse_wait() at 1, Word-RAM is being given to the SUB-CPU: the
+ * access goes to Word-RAM, whose pages stay in the map while it is locked) */
 static void s68k_lockup_w_8 (unsigned int address, unsigned int data)
 {
 #ifdef LOGERROR
   error ("[SUB 68k] Lockup write8 %08X = %02X (%08X)\n", address, data, s68k.pc);
 #endif
-  s68k_pulse_wait(address, 1);
+  if (s68k_pulse_wait(address, 1))
+  {
+    cpu_memory_map *m = &s68k.memory_map[(address >> 16) & 0xff];
+    if (!m->base && m->write8 == s68k_lockup_w_8) return;
+    if (m->write8 && m->write8 != s68k_lockup_w_8) m->write8(address, data);
+    else WRITE_BYTE(m->base, address & 0xffff, data);
+  }
 }
 
 static void s68k_lockup_w_16 (unsigned int address, unsigned int data)
@@ -114,7 +122,13 @@ static void s68k_lockup_w_16 (unsigned int address, unsigned int data)
 #ifdef LOGERROR
   error ("[SUB 68k] Lockup write16 %08X = %04X (%08X)\n", address, data, s68k.pc);
 #endif
-  s68k_pulse_wait(address, 1);
+  if (s68k_pulse_wait(address, 1))
+  {
+    cpu_memory_map *m = &s68k.memory_map[(address >> 16) & 0xff];
+    if (!m->base && m->write16 == s68k_lockup_w_16) return;
+    if (m->write16 && m->write16 != s68k_lockup_w_16) m->write16(address, data);
+    else *(uint16 *)(m->base + (address & 0xffff)) = data;
+  }
 }
 
 static unsigned int s68k_lockup_r_8 (unsigned int address)
@@ -122,7 +136,13 @@ static unsigned int s68k_lockup_r_8 (unsigned int address)
 #ifdef LOGERROR
   error ("[SUB 68k] Lockup read8 %08X.b (%08X)\n", address, s68k.pc);
 #endif
-  s68k_pulse_wait(address, 0);
+  if (s68k_pulse_wait(address, 0))
+  {
+    cpu_memory_map *m = &s68k.memory_map[(address >> 16) & 0xff];
+    if (!m->base && m->read8 == s68k_lockup_r_8) return 0xff;
+    if (m->read8 && m->read8 != s68k_lockup_r_8) return m->read8(address);
+    return READ_BYTE(m->base, address & 0xffff);
+  }
   return 0xff;
 }
 
@@ -131,7 +151,13 @@ static unsigned int s68k_lockup_r_16 (unsigned int address)
 #ifdef LOGERROR
   error ("[SUB 68k] Lockup read16 %08X.w (%08X)\n", address, s68k.pc);
 #endif
-  s68k_pulse_wait(address, 0);
+  if (s68k_pulse_wait(address, 0))
+  {
+    cpu_memory_map *m = &s68k.memory_map[(address >> 16) & 0xff];
+    if (!m->base && m->read16 == s68k_lockup_r_16) return 0xffff;
+    if (m->read16 && m->read16 != s68k_lockup_r_16) return m->read16(address);
+    return *(uint16 *)(m->base + (address & 0xffff));
+  }
   return 0xffff;
 }
 

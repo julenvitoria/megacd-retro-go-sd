@@ -473,7 +473,10 @@ static void mcd_main_write8_(unsigned int address, unsigned int data)
 
           case 0x03:  /* Memory mode */
           {
+            /* (GW_MCD: Word-RAM about to be the SUB-CPU's, mcd.c) */
+            s68k_wram_coming = !(scd.regs[0x03>>1].byte.l & 0x04) && (data & 0x02);
             m68k_poll_sync(1<<0x03);
+            s68k_wram_coming = 0;
 
             /* PRG-RAM 128k bank mapped to $020000-$03FFFF (resp. $420000-$43FFFF) */
             m68k.memory_map[scd.cartridge.boot + 0x02].base = scd.prg_ram + ((data & 0xc0) << 11);
@@ -753,7 +756,10 @@ static void mcd_main_write16_(unsigned int address, unsigned int data)
 
           case 0x02:  /* Memory Mode */
           {
+            /* (GW_MCD: Word-RAM about to be the SUB-CPU's, mcd.c) */
+            s68k_wram_coming = !(scd.regs[0x03>>1].byte.l & 0x04) && (data & 0x02);
             m68k_poll_sync(1<<0x03);
+            s68k_wram_coming = 0;
 
             /* PRG-RAM 128k bank mapped to $020000-$03FFFF (resp. $420000-$43FFFF) */
             m68k.memory_map[scd.cartridge.boot + 0x02].base = scd.prg_ram + ((data & 0xc0) << 11);
