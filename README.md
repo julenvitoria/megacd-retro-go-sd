@@ -19,8 +19,50 @@ work in progress: see what is missing below.
 - **The buttons:** B is the pad's A, A is its B and GAME is START. C is START on
   the Zelda console and PAUSE/SET on the Mario one, where the menu opens with
   TIME. "keys: A-B-C", in the menu's options, changes them for every game.
-- **Japanese games:** the Japanese BIOS 1.00 does not start them by itself.
-  Press START at the title, then a button with the arrow on "CD-ROM".
+- **Japanese games:** no Japanese BIOS starts them by itself. Press START at the
+  title; with the ones of model 1, then a button with the arrow on "CD-ROM".
+
+### Which BIOS
+
+All the official ones below work, and only the start changes. Each of 13 games was run on
+a PC with every BIOS of its region, for its first 100 seconds: the pictures are the same
+(whole games and the sound were not compared). The Sega CDX one and the Japanese one of
+model 2 were also tried on the console. The CRC32 tells one file from another: the name it
+came with may be wrong.
+
+**USA: `bios_CD_U.bin`**
+
+| BIOS | CRC32 | From the start to the game |
+|---|---|---|
+| **Sega CDX 2.21** (recommended) | `d48c44b5` | about 10 s, by itself |
+| Model 1 1.10 | `c6d10268` | about 19 s, by itself |
+| Model 2 2.00 | `9f6f6276` | about 19 s, by itself |
+| Model 2 2.11 | `2e49d72c` | about 19 s, by itself |
+
+**Europe: `bios_CD_E.bin`**
+
+| BIOS | CRC32 | From the start to the game |
+|---|---|---|
+| **Model 1 1.00** (recommended) | `529ac15a` | about 23 s, by itself |
+| Model 2 2.00 | `0507b590` | the same |
+
+**Japan: `bios_CD_J.bin`** (none starts the game by itself)
+
+| BIOS | CRC32 | From the start to the game |
+|---|---|---|
+| **Model 2 2.00** (recommended) | `dd6cc972` | about 14 s: START at the title goes straight to the game |
+| Model 1 1.00 | `9d2da8f2` | about 18 s: START, then a button with the arrow on "CD-ROM" |
+| Model 1 1.11 | `4be18ff6` | the same |
+
+The recommended ones are just the quickest: the CDX one saves about 9 seconds at every
+start and the Japanese one about 4, and a step. In Europe either will do.
+
+**Avoid** the bad dumps, with "[b]" in the name (`340b4be4`, `b0519ed3`, `4a940d4a`,
+`9b1ffc6f`, `d344f125`), the modified one, with "[h]" (`7f7677cc`), and the Datel CDX
+Pro ones (`170ca9da`, `d640553e`, `e7f3a492`), which are not the console's.
+
+**If you change the BIOS**, the states saved with the other one cannot be loaded until
+you put it back: keep a copy. The games' own saves (`.sram`) are not affected.
 
 ### CHD
 

@@ -20,8 +20,51 @@ sigue en obras: mira lo que falta más abajo.
   START en la consola de Zelda y PAUSE/SET en la de Mario, donde el menú se
   abre con TIME. «Teclas: A-B-C», en las opciones del menú, los cambia para
   todos los juegos.
-- **Los juegos japoneses:** la BIOS japonesa 1.00 no los arranca sola. Pulsa
-  START en el título y luego un botón con la flecha sobre «CD-ROM».
+- **Los juegos japoneses:** ninguna BIOS japonesa los arranca sola. Pulsa START
+  en el título; con las del modelo 1, luego un botón con la flecha sobre «CD-ROM».
+
+### Qué BIOS poner
+
+Todas las oficiales que salen aquí funcionan, y solo cambia el arranque. He probado 13
+juegos en un PC, cada uno con todas las BIOS de su región, durante sus primeros 100
+segundos: se ven igual (no he comparado partidas enteras ni el sonido). La de la Sega CDX
+y la japonesa del modelo 2 las he probado además en la consola. El CRC32 distingue un
+archivo de otro: el nombre que traiga puede estar mal.
+
+**EE. UU.: `bios_CD_U.bin`**
+
+| BIOS | CRC32 | Desde que arranca hasta el juego |
+|---|---|---|
+| **Sega CDX 2.21** (recomendada) | `d48c44b5` | unos 10 s, sola |
+| Modelo 1 1.10 | `c6d10268` | unos 19 s, sola |
+| Modelo 2 2.00 | `9f6f6276` | unos 19 s, sola |
+| Modelo 2 2.11 | `2e49d72c` | unos 19 s, sola |
+
+**Europa: `bios_CD_E.bin`**
+
+| BIOS | CRC32 | Desde que arranca hasta el juego |
+|---|---|---|
+| **Modelo 1 1.00** (recomendada) | `529ac15a` | unos 23 s, sola |
+| Modelo 2 2.00 | `0507b590` | lo mismo |
+
+**Japón: `bios_CD_J.bin`** (ninguna arranca el juego sola)
+
+| BIOS | CRC32 | Desde que arranca hasta el juego |
+|---|---|---|
+| **Modelo 2 2.00** (recomendada) | `dd6cc972` | unos 14 s: START en el título va directo al juego |
+| Modelo 1 1.00 | `9d2da8f2` | unos 18 s: START y luego un botón con la flecha sobre «CD-ROM» |
+| Modelo 1 1.11 | `4be18ff6` | lo mismo |
+
+Las recomendadas son simplemente las más rápidas: la de la CDX ahorra unos 9 segundos en
+cada arranque, y la japonesa unos 4 y un paso. En Europa da igual una que otra.
+
+**Evita** los malos volcados, con «[b]» en el nombre (`340b4be4`, `b0519ed3`, `4a940d4a`,
+`9b1ffc6f`, `d344f125`), la modificada, con «[h]» (`7f7677cc`), y las Datel CDX Pro
+(`170ca9da`, `d640553e`, `e7f3a492`), que no son de la consola.
+
+**Si cambias de BIOS**, los estados guardados con la otra no se pueden cargar hasta que
+la vuelvas a poner: guarda una copia. Las partidas que guarda el propio juego (`.sram`)
+no se ven afectadas.
 
 ### CHD
 
