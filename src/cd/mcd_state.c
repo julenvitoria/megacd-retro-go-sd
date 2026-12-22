@@ -123,8 +123,9 @@ int mcd_state_save(FILE *f, unsigned int disc, int *extra, unsigned int extra_si
   return !state_bad;
 }
 
-/* The state in f is whole and for this BIOS? *disc = the disc it needs. */
-int mcd_state_check(FILE *f, unsigned int *disc)
+/* The state in f is whole and for this BIOS? *disc = the disc it needs.
+ * -1: whole, but made with another BIOS: its number ("BR 000003-1.10"). */
+int mcd_state_check(FILE *f, unsigned int *disc, char made_with[15])
 {
   state_header_t h;
   uint8 bios[16];
@@ -136,8 +137,13 @@ int mcd_state_check(FILE *f, unsigned int *disc)
   mcd_state_read(&h, sizeof h);
   state_bios(bios);
   *disc = h.disc;
-  return !state_bad && !memcmp(h.magic, "MCDS", 4) && h.version == MCD_STATE_VERSION &&
-         h.size && h.size <= (uint32)size && !memcmp(h.bios, bios, sizeof bios);
+  if (state_bad || memcmp(h.magic, "MCDS", 4) || h.version != MCD_STATE_VERSION ||
+      !h.size || h.size > (uint32)size)
+    return 0;
+  if (!memcmp(h.bios, bios, sizeof bios)) return 1;
+  for (int k = 0; k < 14; k++) made_with[k] = h.bios[k ^ 1];   /* (as in the ROM: each word swapped) */
+  made_with[14] = 0;
+  return -1;
 }
 
 /* After mcd_state_check(), with the right disc in. 0: it went wrong half way,

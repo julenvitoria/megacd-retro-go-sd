@@ -830,6 +830,7 @@ static bool megacd_submenu_filter(odroid_dialog_choice_t *option, odroid_dialog_
 }
 
 /* ---- save states (src/cd/mcd_state.c): about 1 MB each ---- */
+static void megacd_state_of(const char *bios);
 static bool megacd_save(const char *path)
 {
   if (!path) return false;
@@ -851,8 +852,11 @@ static bool megacd_load(const char *path)
   uint32_t t = HAL_GetTick();
   int extra[2];
   unsigned int disc;
+  char made_with[15];
   FILE *f = fopen(path, "rb");
-  bool ok = f && mcd_state_check(f, &disc);
+  int fits = f ? mcd_state_check(f, &disc, made_with) : 0;
+  bool ok = fits > 0;
+  if (fits < 0) megacd_state_of(made_with);
   if (ok && disc != disc_now) {                /* saved with another disc in */
     fclose(f);
     ok = disc && disc_find(disc, disc_path);
@@ -891,15 +895,18 @@ static bool megacd_submenu_reset(odroid_dialog_choice_t *option, odroid_dialog_e
 /* the BIOS and the disc                                              */
 /* ------------------------------------------------------------------ */
 
-/* CRC32 of the known Mega-CD BIOS (MAME's list, mdconsole.cpp: all
- * the regions, LaserActive, Wondermega and CDX). Some of MAME's dumps have
- * the bytes of each word swapped: both orders are looked up. */
+/* CRC32 of the known Mega-CD BIOS (MAME's list, mdconsole.cpp: all the
+ * regions, Wondermega, X'Eye, Aiwa and CDX), without the LaserActive's, which
+ * stay in their own screen, nor 340b4be4, a bad dump that does not start. Some
+ * of MAME's dumps have the bytes of each word swapped: both orders are looked
+ * up. The last line: dumps read from a running console, two bytes apart from
+ * the chip's (0x72, where the hardware puts a register). */
 static const uint32_t bios_crcs[] = {
-  0x00eedb3a, 0x03134289, 0x1e4344e6, 0x290f8e33, 0x2b19972f, 0x2e49d72c,
-  0x340b4be4, 0x34d3cce1, 0x3773d5aa, 0x391a80d2, 0x3b10cf41, 0x41af44c4,
-  0x474aaa44, 0x4be18ff6, 0x50cd3d23, 0x529ac15a, 0x53f1757c, 0x550f30bb,
+  0x03134289, 0x1e4344e6, 0x290f8e33, 0x2b19972f, 0x2e49d72c, 0x3773d5aa,
+  0x391a80d2, 0x41af44c4, 0x4be18ff6, 0x529ac15a, 0x53f1757c, 0x550f30bb,
   0x69ed6ccd, 0x8052c7a0, 0x8af65f58, 0x9d2da8f2, 0x9f6f6276, 0xaacb851e,
   0xc6d10268, 0xcb76f114, 0xd21fe71d, 0xd48c44b5, 0xdfa95ee9,
+  0x34d3cce1, 0x4a940d4a, 0x9b1ffc6f, 0xb0519ed3, 0xd344f125,
 };
 
 static const gw_i18n_entry_t md_bios_unknown[] = {
@@ -912,12 +919,22 @@ static const gw_i18n_entry_t md_bios_none[] = {
   { "en", "No Mega-CD BIOS in:" }, { "es", "No hay BIOS de Mega-CD en:" }, { "fr", "Aucun BIOS Mega-CD dans :" },
   { "pt", "Sem BIOS de Mega-CD em:" }, { "de", "Kein Mega-CD-BIOS in:" }, { "it", "Nessun BIOS Mega-CD in:" }, GW_I18N_END };
 
+static const gw_i18n_entry_t md_bios_region[] = {
+  { "en", "Another region's BIOS. The disc needs:" }, { "es", "BIOS de otra región. El disco pide:" },
+  { "fr", "BIOS d'une autre région. Il faut :" }, { "pt", "BIOS de outra região. O disco pede:" },
+  { "de", "BIOS einer anderen Region. Nötig:" }, { "it", "BIOS di un'altra regione. Serve:" }, GW_I18N_END };
+
 static const gw_i18n_entry_t md_chd_bad[] = {
   { "en", "This .chd cannot be read. Make it with:" }, { "es", "Este .chd no se puede leer. Hazlo con:" },
   { "fr", "Ce .chd est illisible. Créez-le avec :" }, { "pt", "Este .chd não pode ser lido. Crie-o com:" },
   { "de", "Dieses .chd ist nicht lesbar. Erstellen mit:" }, { "it", "Questo .chd non si legge. Crealo con:" }, GW_I18N_END };
 
-static const char *bios_path = "";
+static const gw_i18n_entry_t md_bios_state[] = {
+  { "en", "State saved with another BIOS:" }, { "es", "Estado guardado con otra BIOS:" },
+  { "fr", "État enregistré avec un autre BIOS :" }, { "pt", "Estado gravado com outra BIOS:" },
+  { "de", "Mit einem anderen BIOS gespeichert:" }, { "it", "Stato salvato con un altro BIOS:" }, GW_I18N_END };
+
+static const char *bios_path = "", *bios_wanted;   /* (the disc's region's, when the one loaded is not of that region) */
 static bool bios_unknown;
 
 static void megacd_notice_repaint(void) {}     /* (so that the dialog clears the screen) */
@@ -933,6 +950,22 @@ static void megacd_notice(const char *text, const char *path)
   lcd_set_clut((const uint32_t *)clut, 128);   /* the dialog adds its own colours */
   odroid_overlay_dialog("Mega-CD", options, 2, &megacd_notice_repaint, 0);
   lcd_clear_buffers();
+}
+
+/* A state that is not loaded because it was saved with another BIOS: which one, to
+ * put it back ("bios_CD_U.bin 1.10"). Told when the menu is closed. */
+static char state_of[32];
+
+static void megacd_state_of(const char *bios)      /* "BR 000003-1.10" */
+{
+  snprintf(state_of, sizeof state_of, "%s %s", strrchr(bios_path, '/') + 1, bios + 10);
+}
+
+static void megacd_state_notice(void)
+{
+  if (!state_of[0]) return;
+  megacd_notice(gw_i18n(md_bios_state), state_of);
+  state_of[0] = 0;
 }
 
 /* data: the BIOS as it is in flash, the bytes of each word swapped */
@@ -964,7 +997,7 @@ static bool megacd_load_bios(int region)
 {
   static const char *const names[3] = { "bios_CD_U.bin", "bios_CD_E.bin", "bios_CD_J.bin" };
   int first = region == 'E' ? 1 : region == 'J' ? 2 : 0;
-  static char path[40];
+  static char path[40], wanted[40];
   bios_path = path;
   for (int k = 0; k < 3; k++) {
     snprintf(path, sizeof path, "/bios/megacd/%s", names[(first + k) % 3]);
@@ -982,6 +1015,10 @@ static bool megacd_load_bios(int region)
         return false;
       }
       bios_unknown = !megacd_bios_is_known(data);
+      if (data[0x1f0 ^ 1] != names[first][8]) {   /* that file is missing, or it is another region's: the disc will not start */
+        snprintf(wanted, sizeof wanted, "/bios/megacd/%s", names[first]);
+        bios_wanted = wanted;
+      }
       ROM_DATA = data;
       ROM_DATA_LENGTH = size;
       ROM_EXT = "bin";
@@ -1174,8 +1211,10 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 
   /* only now: the dialog takes memory that the sound buffers need */
   if (bios_unknown) megacd_notice(gw_i18n(md_bios_unknown), bios_path);
+  if (bios_wanted) megacd_notice(gw_i18n(md_bios_region), bios_wanted);
 
   if (load_state) odroid_system_emu_load_state(save_slot);
+  megacd_state_notice();
 
   common_emu_enable_dwt_cycles();
   lcd_wait_for_vblank();
@@ -1204,6 +1243,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
       options[n - 2] = options[n - 1];
     }
     common_emu_input_loop(&joystick, options, &megacd_repaint);
+    megacd_state_notice();
     megacd_keys_save();
     megacd_filter_save();
     common_emu_input_loop_handle_turbo(&joystick);

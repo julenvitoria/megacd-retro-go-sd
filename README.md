@@ -24,45 +24,37 @@ work in progress: see what is missing below.
 
 ### Which BIOS
 
-All the official ones below work, and only the start changes. Each of 13 games was run on
-a PC with every BIOS of its region, for its first 100 seconds: the pictures are the same
-(whole games and the sound were not compared). The Sega CDX one and the Japanese one of
-model 2 were also tried on the console. The CRC32 tells one file from another: the name it
-came with may be wrong.
+The core uses the BIOS of each disc's region, so it takes one for each region. The CRC32
+tells which one a file is: the name it comes with may be wrong. The
+[Game Prep](https://julenvitoria.github.io/game-prep-retro-go-sd/#mcdbios) page checks
+yours in the browser, says which one each is and saves them with their name.
 
-**USA: `bios_CD_U.bin`**
-
-| BIOS | CRC32 | From the start to the game |
+| File | The one that starts sooner | They work too |
 |---|---|---|
-| **Sega CDX 2.21** (recommended) | `d48c44b5` | about 10 s, by itself |
-| Model 1 1.10 | `c6d10268` | about 19 s, by itself |
-| Model 2 2.00 | `9f6f6276` | about 19 s, by itself |
-| Model 2 2.11 | `2e49d72c` | about 19 s, by itself |
+| `bios_CD_U.bin` (USA) | **Sega CDX 2.21** `d48c44b5`: 10 s | 19 s: model 1 1.10 `c6d10268`, model 2 2.00 `9f6f6276` and 2.11 `2e49d72c`. 11 s, with START at the title: JVC X'Eye 2.00 `290f8e33` |
+| `bios_CD_E.bin` (Europe) | **Multi-Mega 2.21** `aacb851e`: 12 s | 23 s: model 1 1.00 `529ac15a`, model 2 2.00 `0507b590` and `4d5cb8da` |
+| `bios_CD_J.bin` (Japan) | **Model 2 2.00** `dd6cc972`: 8 s, if you press START as soon as the title is up | The same: WonderMega M2 2.00 `2b19972f`, Aiwa CSD-GM1 2.11 `8052c7a0`. 9 s and one more step: model 1 1.00 `9d2da8f2` (and `9bce40b2`, `f18dde5b`, `2ea250c0`, `550f30bb`) and 1.11 `4be18ff6`, WonderMega 1.00 `d21fe71d` |
 
-**Europe: `bios_CD_E.bin`**
+**The games do not mind which one:** only the time to start changes (the seconds are the
+console's). On a PC, 22 discs have played by themselves for 10 minutes or more with each of
+the main BIOS of their region (model 1, model 2, CDX and Multi-Mega), and "Final Fight"
+whole with five, without a hang; with the others, two or three games for two minutes. The
+three in bold have been tried on the console as well.
 
-| BIOS | CRC32 | From the start to the game |
+**If something goes wrong after changing the BIOS:**
+
+| What happens | Why | What to do |
 |---|---|---|
-| **Model 1 1.00** (recommended) | `529ac15a` | about 23 s, by itself |
-| Model 2 2.00 | `0507b590` | the same |
+| The BIOS' CD player comes up instead of the game | The BIOS is another region's: the disc's one is missing, or a file has another one's name | Put the one of the disc's region: a notice says which |
+| A saved state does not load | It was saved with another BIOS | Put that one back: a notice says which. What the game itself saves (`.sram`) works with all of them |
+| "Not a Mega-CD BIOS" | It is not one, or its bytes are in another order, as MAME's are | Pass it through Game Prep |
+| "Unknown or modified BIOS" | It is none of the ones above | If the games start, it is fine; if not, change it |
 
-**Japan: `bios_CD_J.bin`** (none starts the game by itself)
-
-| BIOS | CRC32 | From the start to the game |
-|---|---|---|
-| **Model 2 2.00** (recommended) | `dd6cc972` | about 14 s: START at the title goes straight to the game |
-| Model 1 1.00 | `9d2da8f2` | about 18 s: START, then a button with the arrow on "CD-ROM" |
-| Model 1 1.11 | `4be18ff6` | the same |
-
-The recommended ones are just the quickest: the CDX one saves about 9 seconds at every
-start and the Japanese one about 4, and a step. In Europe either will do.
-
-**Avoid** the bad dumps, with "[b]" in the name (`340b4be4`, `b0519ed3`, `4a940d4a`,
-`9b1ffc6f`, `d344f125`), the modified one, with "[h]" (`7f7677cc`), and the Datel CDX
-Pro ones (`170ca9da`, `d640553e`, `e7f3a492`), which are not the console's.
-
-**If you change the BIOS**, the states saved with the other one cannot be loaded until
-you put it back: keep a copy. The games' own saves (`.sram`) are not affected.
+**These are of no use:** `340b4be4`, a bad dump, which does not start; the Pioneer
+LaserActive's (`50cd3d23`, `3b10cf41`, `00eedb3a`, `474aaa44`), which stay in their own
+screen; the ones of the Datel CDX Pro cartridges (`170ca9da`, `d640553e`, `e7f3a492`), and
+the modified `7f7677cc`. The other dumps marked "[b]" (`b0519ed3`, `4a940d4a`, `9b1ffc6f`,
+`d344f125`, `34d3cce1`) have two other bytes and work as the good one does.
 
 ### CHD
 

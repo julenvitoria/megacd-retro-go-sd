@@ -373,8 +373,10 @@ int main(int argc, char **argv) {
                 FILE *o = fopen(getenv("MCD_STATE"), "rb");
                 fseek(o, -0x2000, SEEK_END);
                 if (fread(mcd_bram(), 1, 0x2000, o) != 0x2000) fprintf(stderr, "no backup RAM\n");
-                int ok = mcd_state_check(o, &disc);
-                if (ok) ok = mcd_state_load(o, extra, sizeof extra);
+                char made_with[15];
+                int ok = mcd_state_check(o, &disc, made_with);
+                if (ok < 0) fprintf(stderr, "STATE of another BIOS: %s\n", made_with);
+                if (ok > 0) ok = mcd_state_load(o, extra, sizeof extra);
                 fprintf(stderr, "STATE loaded: %d\n", ok);
                 fclose(o);
                 hint_counter = extra[0]; skip_first_vint = extra[1];

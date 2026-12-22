@@ -25,7 +25,7 @@ void mcd_audio(int16_t *fm, const int16_t *psg, int samples);
 void mcd_pcm_lowpass(int hz);         /* a low-pass on the PCM chip alone, at hz (0 = off; -hz = fourth order) */
 int  mcd_pcm_lowpass_hz(void);
 int mcd_state_save(FILE *f, unsigned int disc, int *extra, unsigned int extra_size);   /* mcd_state.c */
-int mcd_state_check(FILE *f, unsigned int *disc);
+int mcd_state_check(FILE *f, unsigned int *disc, char made_with[15]);
 int mcd_state_load(FILE *f, int *extra, unsigned int extra_size);
 void mcd_state_loaded(void);          /* what follows from the new state */
 void mcd_stream_release(void);        /* closes the open track until it is read again */

@@ -25,46 +25,37 @@ sigue en obras: mira lo que falta más abajo.
 
 ### Qué BIOS poner
 
-Todas las oficiales que salen aquí funcionan, y solo cambia el arranque. He probado 13
-juegos en un PC, cada uno con todas las BIOS de su región, durante sus primeros 100
-segundos: se ven igual (no he comparado partidas enteras ni el sonido). La de la Sega CDX
-y la japonesa del modelo 2 las he probado además en la consola. El CRC32 distingue un
-archivo de otro: el nombre que traiga puede estar mal.
+El núcleo usa la BIOS de la región de cada disco, así que hace falta una por región. El
+CRC32 dice cuál es cada archivo: el nombre que traiga puede estar mal. La página
+[Game Prep](https://julenvitoria.github.io/game-prep-retro-go-sd/#mcdbios) comprueba las
+tuyas en el navegador, dice cuál es cada una y te las guarda con su nombre.
 
-**EE. UU.: `bios_CD_U.bin`**
-
-| BIOS | CRC32 | Desde que arranca hasta el juego |
+| Archivo | La que antes arranca | También funcionan |
 |---|---|---|
-| **Sega CDX 2.21** (recomendada) | `d48c44b5` | unos 10 s, sola |
-| Modelo 1 1.10 | `c6d10268` | unos 19 s, sola |
-| Modelo 2 2.00 | `9f6f6276` | unos 19 s, sola |
-| Modelo 2 2.11 | `2e49d72c` | unos 19 s, sola |
+| `bios_CD_U.bin` (EE. UU.) | **Sega CDX 2.21** `d48c44b5`: 10 s | 19 s: modelo 1 1.10 `c6d10268`, modelo 2 2.00 `9f6f6276` y 2.11 `2e49d72c`. 11 s, con START en el título: JVC X'Eye 2.00 `290f8e33` |
+| `bios_CD_E.bin` (Europa) | **Multi-Mega 2.21** `aacb851e`: 12 s | 23 s: modelo 1 1.00 `529ac15a`, modelo 2 2.00 `0507b590` y `4d5cb8da` |
+| `bios_CD_J.bin` (Japón) | **Modelo 2 2.00** `dd6cc972`: 8 s, si pulsas START en cuanto sale el título | Lo mismo: WonderMega M2 2.00 `2b19972f`, Aiwa CSD-GM1 2.11 `8052c7a0`. 9 s y un paso más: modelo 1 1.00 `9d2da8f2` (y `9bce40b2`, `f18dde5b`, `2ea250c0`, `550f30bb`) y 1.11 `4be18ff6`, WonderMega 1.00 `d21fe71d` |
 
-**Europa: `bios_CD_E.bin`**
+**A los juegos les da igual cuál:** solo cambia lo que tardan en arrancar (los segundos
+son los de la consola). En un PC, 22 discos han jugado solos 10 minutos o más con cada una
+de las BIOS principales de su región (modelo 1, modelo 2, CDX y Multi-Mega), y «Final
+Fight» entero con cinco, sin un cuelgue; con las demás, dos o tres juegos durante dos
+minutos. Las tres en negrita están probadas además en la consola.
 
-| BIOS | CRC32 | Desde que arranca hasta el juego |
+**Si algo falla al cambiar de BIOS:**
+
+| Qué pasa | Por qué | Qué hacer |
 |---|---|---|
-| **Modelo 1 1.00** (recomendada) | `529ac15a` | unos 23 s, sola |
-| Modelo 2 2.00 | `0507b590` | lo mismo |
+| Sale el reproductor de CD de la BIOS en vez del juego | La BIOS es de otra región: falta la del disco, o un archivo lleva el nombre de otra | Pon la de la región del disco: un aviso dice cuál |
+| Un estado guardado no se carga | Se guardó con otra BIOS | Vuelve a poner aquella: un aviso dice cuál. Las partidas que guarda el propio juego (`.sram`) valen con todas |
+| «No es una BIOS de Mega-CD» | No lo es, o tiene los bytes en otro orden, como las de MAME | Pásala por Game Prep |
+| «BIOS desconocida o modificada» | No es ninguna de las de arriba | Si los juegos arrancan, vale; si no, cámbiala |
 
-**Japón: `bios_CD_J.bin`** (ninguna arranca el juego sola)
-
-| BIOS | CRC32 | Desde que arranca hasta el juego |
-|---|---|---|
-| **Modelo 2 2.00** (recomendada) | `dd6cc972` | unos 14 s: START en el título va directo al juego |
-| Modelo 1 1.00 | `9d2da8f2` | unos 18 s: START y luego un botón con la flecha sobre «CD-ROM» |
-| Modelo 1 1.11 | `4be18ff6` | lo mismo |
-
-Las recomendadas son simplemente las más rápidas: la de la CDX ahorra unos 9 segundos en
-cada arranque, y la japonesa unos 4 y un paso. En Europa da igual una que otra.
-
-**Evita** los malos volcados, con «[b]» en el nombre (`340b4be4`, `b0519ed3`, `4a940d4a`,
-`9b1ffc6f`, `d344f125`), la modificada, con «[h]» (`7f7677cc`), y las Datel CDX Pro
-(`170ca9da`, `d640553e`, `e7f3a492`), que no son de la consola.
-
-**Si cambias de BIOS**, los estados guardados con la otra no se pueden cargar hasta que
-la vuelvas a poner: guarda una copia. Las partidas que guarda el propio juego (`.sram`)
-no se ven afectadas.
+**No sirven:** `340b4be4`, mal copiada, que no arranca; las de la Pioneer LaserActive
+(`50cd3d23`, `3b10cf41`, `00eedb3a`, `474aaa44`), que no pasan de su pantalla; las de los
+cartuchos Datel CDX Pro (`170ca9da`, `d640553e`, `e7f3a492`), y la modificada `7f7677cc`.
+Las demás copias marcadas «[b]» (`b0519ed3`, `4a940d4a`, `9b1ffc6f`, `d344f125`,
+`34d3cce1`) tienen dos bytes distintos y funcionan igual que la buena.
 
 ### CHD
 
