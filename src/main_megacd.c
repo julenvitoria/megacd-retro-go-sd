@@ -161,29 +161,26 @@ static bool megacd_memory(void)
   mcd_alloc_state();   /* hot: DTCM, after the VRAM */
   for (int b = 0; b < 16; b++)
     if (!(mem.pcm_ram[b] = mcd_alloc(0x1000))) return false;
+  mcd_alloc_tables();  /* the LCD's tail has just their size left */
   return true;
 }
 
 /* What nobody took: the words written to the VRAM while lines wait to be drawn.
- * One piece of 3.5 KB stays in the AHB heap for the firmware: its menu of saved
- * games asks for 2136 bytes (and does not look if it got them), and opens
- * files. What is free there is not always in one piece: try, and look at what
- * is left. With little of it, what RAM_EMU has left. */
+ * From DTCM or RAM_EMU, the one with more left. The AHB heap is the firmware's
+ * too: its menu of saved games asks for 2136 bytes there (and faults if it does
+ * not get them) with a file open, 1032 more, and a card with many cores leaves
+ * little of it. So nothing small goes there, unless 12 KB stay free. */
+#define AHB_LEAVE (12 * 1024)
 static void megacd_vdp_queue(void)
 {
-  size_t size = ahb_get_free_size() & ~7u, ram = ram_get_free_size() & ~7u;
-  size = size > 8 ? size - 8 : 0;      /* (the heap's own 8 bytes) */
-  void *room = NULL;
+  size_t dtc = dtc_get_free_size() & ~7u, ram = ram_get_free_size() & ~7u;
+  size_t size;
+  void *room;
   ram = ram > 256 ? ram - 256 : 0;
-  if (ram > 4096) ram = 4096;
-  if (size > 4096) size = 4096;
-  for (; !room && size >= 256 && size >= ram; size -= 128) {
-    room = ahb_calloc(1, size);
-    if (room && ahb_get_free_size() < 3504) { free(room); room = NULL; }
-    if (room) break;
-  }
-  if (!room && ram >= 256) room = ram_calloc(1, size = ram);
-  if (room) gwenesis_vdp_set_queue(room, (int)(size / 4));
+  if (ahb_get_free_size() >= AHB_LEAVE + 4096 + 8) room = ahb_calloc(1, size = 4096);
+  else if (dtc >= ram) room = dtc_calloc(1, size = dtc < 4096 ? dtc : 4096);
+  else room = ram_calloc(1, size = ram < 4096 ? ram : 4096);
+  if (room && size >= 256) gwenesis_vdp_set_queue(room, (int)(size / 4));
 }
 
 static void megacd_memory_report(void)

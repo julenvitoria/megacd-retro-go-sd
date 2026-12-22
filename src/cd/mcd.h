@@ -13,6 +13,7 @@ typedef struct {
 } mcd_mem_t;
 
 void mcd_alloc_state(void);   /* GW_MCD_ALLOC: allocate the state now (it is otherwise on demand) */
+void mcd_alloc_tables(void);  /* the same, for the tables: after the big blocks, they fit in what those leave */
 void mcd_init(const mcd_mem_t *mem, int pal, int samplerate);
 int  mcd_load_cd(const char *path);   /* .cue, .iso or .bin; 0 = no CD image */
 void mcd_swap_cd(const char *path);    /* open the tray, change the disc, close it (keeps path) */

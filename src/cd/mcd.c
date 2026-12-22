@@ -31,7 +31,16 @@ cd_hw_t *scd_hw = &scd_hw_static;
 mcd_config_t config = { 1, 100, 100 };     /* cd_latency, cdda_volume, pcm_volume */
 t_snd snd;
 int mcd_blip_rem[4];
+#ifdef GW_MCD_ALLOC
+t_zbank_memory_map *zbank_memory_map;      /* 2 KB, for a piece of memory that nothing else fits in */
+void mcd_alloc_tables(void)
+{
+  if (!zbank_memory_map) zbank_memory_map = mcd_alloc(256 * sizeof *zbank_memory_map);
+}
+#else
 t_zbank_memory_map zbank_memory_map[256];
+void mcd_alloc_tables(void) { }
+#endif
 unsigned int mcd_master_clock = MCLOCK_NTSC;
 
 #ifdef CPU68K
@@ -78,6 +87,7 @@ void mcd_init(const mcd_mem_t *mem, int pal, int samplerate)
   mcd_rate = samplerate;
 
   MCD_HW_ALLOC();
+  mcd_alloc_tables();
 
   /* the big memories (mcd.h) */
   scd.bootrom = (uint8 *)mem->bios;

@@ -127,7 +127,11 @@ typedef struct
   unsigned int (*read)(unsigned int address);
   void (*write)(unsigned int address, unsigned int data);
 } t_zbank_memory_map;
+#ifdef GW_MCD_ALLOC
+extern t_zbank_memory_map *zbank_memory_map;
+#else
 extern t_zbank_memory_map zbank_memory_map[256];
+#endif
 unsigned int zbank_unused_r(unsigned int address);
 void zbank_unused_w(unsigned int address, unsigned int data);
 
