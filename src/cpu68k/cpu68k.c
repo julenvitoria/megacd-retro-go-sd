@@ -157,8 +157,12 @@ void cpu68k_write32(unsigned a, unsigned v) {
 #define HC_WORDS  16                     /* a block ends at the first instruction past these */
 #define HC_MAX    (HC_WORDS + 5)         /* (with the 0000) */
 #define HC_BLOCKS 16
+#define HC_SUB    4                      /* the SUB-CPU's own: it can run inside a slow access of the main one */
 typedef struct { uint32 pc; uint16 n, w[HC_MAX]; } hc_block_t;
-static hc_block_t hc_blocks[HC_BLOCKS];
+/* After a jump the assembly reads the next opcode, and only then looks at the
+ * cycles: from here that is up to 64 KB before or after. .bss.hcbuf is where
+ * all of it is RAM (ld/megacd_core.ld). */
+static hc_block_t hc_blocks[HC_BLOCKS + HC_SUB] __attribute__((section(".bss.hcbuf")));
 const uint16 cpu68k_nofetch[2];          /* where the assembly's PC waits for this */
 
 /* words of an effective address' extension */
@@ -214,7 +218,8 @@ static void run_handler_code(void) {
     unsigned pc = REG_PC & 0xffffff, bank = pc >> 16;
     uintptr_t (*maps)[256] = m68ki_cpu.asm_maps;
     unsigned int (*rd)(unsigned int) = m68ki_cpu.memory_map[bank].read16;
-    hc_block_t *h = &hc_blocks[((pc >> 1) ^ (pc >> 5)) % HC_BLOCKS];
+    unsigned k = (pc >> 1) ^ (pc >> 5);
+    hc_block_t *h = &hc_blocks[m68k_cur == &m68k ? k % HC_BLOCKS : HC_BLOCKS + k % HC_SUB];
     const uint16 *src = NULL;
     unsigned i = 0;
     if ((rd == bank_ram_0_read16 || rd == bank_ram_1_read16) && (pc & 0xffff) < 0x10000 - 2 * HC_MAX) {

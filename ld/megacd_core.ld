@@ -67,6 +67,8 @@ SECTIONS
      RAM: see the top of this file. */
   .data __CORE_HI_START__ : AT(LOADADDR(.core_entry) + SIZEOF(.core_entry))
   {
+    /* first: the RAM goes on for 64 KB before and after it (cpu68k.c) */
+    *(.bss.hcbuf)
     /* resident: runs while the flash is being programmed, or is called
        from the 68000 core's assembly on every slow access */
     *xip_boot.o(.text* .rodata*)
@@ -98,6 +100,7 @@ SECTIONS
   __CORE_CODE_END__ = LOADADDR(.data) + SIZEOF(.data);
   __CORE_BSS_END__ = __CORE_CODE_END__;
 
+  ASSERT(__CORE_HI_START__ + 66K <= __RAM_EMU_END__, "Error: .bss.hcbuf is too near the end of the RAM")
   ASSERT(__CORE_HI_BSS_END__ <= __RAM_EMU_END__, "Error: the RAM image does not fit in CORE_HI_SIZE")
 
   /* ITCM: VMA in ITCM, LMA after the RAM image's payload; pack_core.py finds
