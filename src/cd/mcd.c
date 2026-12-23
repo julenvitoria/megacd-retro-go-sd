@@ -14,6 +14,8 @@
 #include <math.h>
 #include "shared.h"
 #include "mcd.h"
+#include "gwenesis_bus.h"
+#include "gwenesis_io.h"
 #include "chd/chd_file.h"
 #ifdef CPU68K
 #include "cpu68k.h"
@@ -184,6 +186,9 @@ static int intro;   /* 1 from the reset to the game's start (pcm_level) */
 
 void mcd_reset(void)
 {
+  /* The pads' control registers, by which a BIOS knows the power from the RESET
+   * button: at the button, the ones of the first Mega-CDs open the tray. */
+  for (int i = 4; i < 7; i++) gwenesis_io_set_reg(i, 0);
   scd_reset(1);
   intro = 1;
   mcd_maps_changed();

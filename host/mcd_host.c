@@ -390,6 +390,11 @@ int main(int argc, char **argv) {
             }
         }
         if (getenv("MCD_SWAP") && fr == atoi(getenv("MCD_SWAP_AT"))) mcd_swap_cd(getenv("MCD_SWAP"));
+        static int booted;
+        if (mcd && getenv("MCD_RESET") && fr == atoi(getenv("MCD_RESET"))) { reset_emulation(); mcd_reset(); booted = 0; }   /* the menu's */
+        if (mcd && getenv("MCD_BOOT")) {   /* the frame when the game starts, and MCD_BOOT more */
+            if (!booted && (m68k_get_reg(M68K_REG_PC) & 0xffffff) >= 0x20000) { booted = 1; printf("BOOT %d\n", fr); if (atoi(getenv("MCD_BOOT"))) frames = fr + atoi(getenv("MCD_BOOT")); }
+        }
         run_frame();
         if (mcd) cd_cart_frame();
         unsigned len = lines_per_frame * VDP_CYCLES_PER_LINE / AUDIO_FREQ_DIVISOR;
