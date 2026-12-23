@@ -191,7 +191,7 @@ static void write_ppm(const char *path) {
     fprintf(f, "P6\n320 240\n255\n");
     if (use_lut8) {
         unsigned clut[256];
-        gwenesis_vdp_lut8_clut(clut);
+        gwenesis_vdp_lut8_clut(clut, 256);
         for (int i = 0; i < 320 * 240; i++) {
             unsigned c = clut[screen8[i]];
             unsigned char rgb[3] = { c >> 16, c >> 8, c };

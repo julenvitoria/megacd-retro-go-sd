@@ -74,7 +74,6 @@ SECTIONS
     *xip_boot.o(.text* .rodata*)
     *gw_core_bridge.o(.text* .rodata*)
     *gw_core_entry.o(.text* .rodata*)
-    *libgcc.a:*(.text* .rodata*)
     /* big, and run on every slice or register write: no room in ITCM, but
        a cache miss here costs much less than one in external flash */
     *cpu68k.o(.text.cpu68k_run .text.cpu68k_init .text.cpu68k_map_update .text.cpu68k_set_page)
@@ -101,7 +100,10 @@ SECTIONS
   __CORE_BSS_END__ = __CORE_CODE_END__;
 
   ASSERT(__CORE_HI_START__ + 66K <= __RAM_EMU_END__, "Error: .bss.hcbuf is too near the end of the RAM")
-  ASSERT(__CORE_HI_BSS_END__ <= __RAM_EMU_END__, "Error: the RAM image does not fit in CORE_HI_SIZE")
+  /* 4 KB of the PCM chip's RAM go after it (mcd_alloc in main_megacd.c). Anywhere
+     else they push a sound buffer into the firmware's heap, whose menu of saved
+     games then faults. */
+  ASSERT(__CORE_HI_BSS_END__ + 4K <= __RAM_EMU_END__, "Error: the RAM image leaves less than 4 KB after it")
 
   /* ITCM: VMA in ITCM, LMA after the RAM image's payload; pack_core.py finds
      the __CORE_ITCM_* symbols and makes it a segment the firmware loads. */

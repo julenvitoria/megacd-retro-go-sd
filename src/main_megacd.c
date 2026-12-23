@@ -104,14 +104,21 @@ static void *region_alloc(mcd_region_t *r, size_t size)
 }
 
 /* Everything that is not one of the big blocks: DTCM first (zero wait), then
- * the regions, then AHB. Never freed. */
+ * the regions. Never freed. Nothing should get to AHB, which is the firmware's
+ * heap (AHB_LEAVE, below), and nothing does: the most there can be is a .chd at
+ * 50 Hz, and with 4 KB of the PCM chip's RAM in the tail (ld/megacd_core.ld sees
+ * to it) the RAM has room for the rest, sound buffers of 9 KB included, and 680
+ * bytes more. */
 void *mcd_alloc(size_t size)
 {
   size = (size + 7) & ~7u;
   void *p = NULL;
   if (size <= dtc_get_free_size()) p = dtc_calloc(1, size);
   for (int i = 0; !p && i < 3; i++) p = region_alloc(&regions[i], size);
-  if (!p && size <= ahb_get_free_size()) p = ahb_calloc(1, size);
+  if (!p && size <= ahb_get_free_size()) {
+    p = ahb_calloc(1, size);
+    printf("MEGACD: %u bytes from AHB: the firmware's menus may be short of it\n", (unsigned)size);
+  }
   if (!p) printf("MEGACD: out of memory (%u bytes)\n", (unsigned)size);
   return p;
 }
@@ -170,7 +177,7 @@ static bool megacd_memory(void)
 }
 
 /* What nobody took: the words written to the VRAM while lines wait to be drawn.
- * From DTCM or the RAM, the one with more left. The AHB heap is the firmware's
+ * From DTCM, or the RAM if it has twice as much left. The AHB heap is the firmware's
  * too: its menu of saved games asks for 2136 bytes there (and faults if it does
  * not get them) with a file open, 1032 more, and a card with many cores leaves
  * little of it. So nothing small goes there, unless 12 KB stay free. */
@@ -182,7 +189,7 @@ static void megacd_vdp_queue(void)
   void *room;
   ram = ram > 256 ? ram - 256 : 0;
   if (ahb_get_free_size() >= AHB_LEAVE + 4096 + 8) room = ahb_calloc(1, size = 4096);
-  else if (dtc >= ram) room = dtc_calloc(1, size = dtc < 4096 ? dtc : 4096);
+  else if (dtc >= ram / 2) room = dtc_calloc(1, size = dtc < 4096 ? dtc : 4096);
   else room = region_alloc(&regions[2], size = ram < 4096 ? ram : 4096);
   if (room && size >= 256) gwenesis_vdp_set_queue(room, (int)(size / 4));
 }
@@ -359,7 +366,7 @@ static void megacd_count_skipped(void)
 /* video                                                               */
 /* ------------------------------------------------------------------ */
 
-static unsigned int clut[256];
+static unsigned int clut[128];
 
 /* ------------------------------------------------------------------ */
 /* profiler (make PROF=1 only; pause menu: Profiler)                   */
@@ -412,7 +419,7 @@ static bool megacd_submenu_prof(odroid_dialog_choice_t *option, odroid_dialog_ev
    map is a table; with 256 it was a nearest-colour search, ~3 ms a frame). */
 static void megacd_palette(void)
 {
-  gwenesis_vdp_lut8_clut(clut);
+  gwenesis_vdp_lut8_clut(clut, 128);
 #ifdef MCD_HUD
   clut[0x7e] = 0xffffff;
   clut[0x7d] = 0x800000;
@@ -502,7 +509,7 @@ static void megacd_menu_palette(void)
   const uint8_t *fb = lcd_get_active_buffer();
   bool used[256] = { false };
   for (int i = 0; i < 320 * 240; i++) used[fb[i] & 0x7f] = true;
-  gwenesis_vdp_lut8_clut(clut);
+  gwenesis_vdp_lut8_clut(clut, 128);
   for (int i = 0x47, n = 0; i < GWENESIS_LUT8_BLACK && n < 3; i++)
     if (!used[i]) clut[i] = menu[n++];
   lcd_set_clut((const uint32_t *)clut, 128);

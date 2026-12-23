@@ -19,7 +19,14 @@
 /* ---- CD image access (GPGX macros.h): stdio on the PC, FatFs on the console ---- */
 #if defined(MCD_FATFS) && !defined(cdStream)
 /* the console: tracks opened on demand (mcd.c) */
-typedef struct { long pos, size; unsigned char chd; char name[]; } mcd_vfile;   /* chd: a disc in a .chd, seen as raw */
+typedef struct mcd_vfile
+{
+  long pos, size;
+  struct mcd_vfile *next;
+  unsigned used : 1, chd : 1;      /* chd: a disc in a .chd, seen as raw */
+  unsigned same : 15, room : 15;   /* letters of its name that are the first file's; room for the others */
+  char name[];
+} mcd_vfile;
 #define cdStream            mcd_vfile
 mcd_vfile *mcd_stream_open(const char *fname);
 size_t mcd_stream_read(void *buf, size_t size, size_t n, mcd_vfile *v);

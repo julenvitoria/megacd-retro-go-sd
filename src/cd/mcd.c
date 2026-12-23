@@ -124,13 +124,13 @@ void mcd_bram_check(void)
 
 unsigned char *mcd_bram(void) { return scd.bram; }   /* 8 KB, to load or save */
 
-static char header[0x210];                    /* all that cdd_load() fills */
+static unsigned char region_code;
 
 /* The disc's region, from its security code (Genesis Plus GX get_region()):
  * 'E' Europe, 'J' Japan, 'U' the rest. Valid after mcd_load_cd(). */
 int mcd_disc_region(void)
 {
-  switch ((unsigned char)header[0x20b])
+  switch (region_code)
   {
     case 0x64: return 'E';
     case 0xa1: return 'J';
@@ -146,8 +146,10 @@ void mcd_alloc_state(void)
 
 int mcd_load_cd(const char *path)
 {
+  char header[0x210 + 1] = "";                /* what cdd_load() fills, and an end */
   MCD_HW_ALLOC();
   int r = cdd_load((char *)path, header);
+  region_code = (unsigned char)header[0x20b];
   if (getenv("MCD_TRACE"))
     fprintf(stderr, "cdd_load %d: loaded %d, %d tracks, end %d, sector %d\n", r, cdd.loaded,
             cdd.toc.last, cdd.toc.end, cdd.sectorSize);
@@ -496,6 +498,42 @@ static void way_find(mcd_vfile *v) { (void)v; }
 static void way_forget(mcd_vfile *v) { (void)v; }
 #endif
 
+/* A disc can be 99 files with nearly the same name, and what they take must not
+ * get to the firmware's heap (mcd_alloc). Only the first one, the .cue, has its
+ * whole name; the others, what is not in that one. The next disc uses them again. */
+#define VF_PATH 256
+static mcd_vfile *vf_all, *vf_first;
+
+static const char *vf_name(const mcd_vfile *v, char *path)
+{
+  memcpy(path, vf_first->name, v->same);
+  strcpy(path + v->same, v->name);
+  return path;
+}
+
+static mcd_vfile *vf_new(const char *path)
+{
+  mcd_vfile *v, **at = &vf_all;
+  size_t same = 0, n;
+  int others = 0;
+  for (v = vf_all; v; v = v->next) others |= v->used;
+  if (others) while (path[same] && path[same] == vf_first->name[same]) same++;
+  n = strlen(path + same) + 1;
+  if (same + n > VF_PATH) return NULL;
+  while ((v = *at) && (v->used || v->room < n || (others && v == vf_first))) at = &v->next;
+  if (!v)
+  {
+    size_t size = (sizeof *v + n + 7) & ~7u;
+    if (!(v = *at = mcd_alloc(size))) return NULL;
+    v->room = size - sizeof *v;
+  }
+  if (!others) vf_first = v;
+  v->used = 1;
+  v->same = same;
+  memcpy(v->name, path + same, n);
+  return v;
+}
+
 static void vf_close(void)
 {
   if (chd_map_fp) fclose(chd_map_fp);
@@ -541,7 +579,11 @@ static int vf_read(FILE *f, long pos, uint8 *dst, int n)
 int mcd_chd_io(int map, uint32_t pos, uint8_t *dst, int n)
 {
   if (vf_fil) map = 0;
-  if (map && !chd_map_fp && !(chd_map_fp = vf_open(vf_cur->name))) return 0;
+  if (map && !chd_map_fp)
+  {
+    char path[VF_PATH];
+    if (!(chd_map_fp = vf_open(vf_name(vf_cur, path)))) return 0;
+  }
   return vf_read(map ? chd_map_fp : vf_fp, (long)pos, dst, n);
 }
 
@@ -554,7 +596,8 @@ static void ra_fill(mcd_vfile *v, long pos)
   if (v != vf_cur)
   {
     vf_close();
-    vf_fp = vf_open(v->name);
+    char path[VF_PATH];
+    vf_fp = vf_open(vf_name(v, path));
     if (!vf_fp) return;
     vf_cur = v;
     vf_fp_pos = -1;
@@ -596,20 +639,19 @@ mcd_vfile *mcd_stream_open(const char *fname)
   if (!f) return NULL;
   fseek(f, 0, SEEK_END);
   long size = ftell(f);
-  size_t n = strlen(fname) + 1;
-  mcd_vfile *v = mcd_alloc(sizeof *v + n);   /* (a few per disc, never freed) */
+  mcd_vfile *v = vf_new(fname);
   if (!v) { fclose(f); return NULL; }
   v->pos = 0;
   v->size = size;
-  memcpy(v->name, fname, n);
   vf_fp = f; vf_cur = v; vf_fp_pos = -1;
   ra_v = NULL;                               /* (fseek may have used it) */
   way_make(v, (uint32_t)size);
-  v->chd = !strcasecmp(fname + n - 5, ".chd");
+  size_t n = strlen(fname);
+  v->chd = n > 4 && !strcasecmp(fname + n - 4, ".chd");
   if (v->chd)
   {
     int r = chd_load(ra);
-    if (r) { printf("MEGACD: .chd: error %d\n", r); vf_close(); return NULL; }
+    if (r) { printf("MEGACD: .chd: error %d\n", r); mcd_stream_close(v); return NULL; }
     v->size = (long)chd_size();
   }
   return v;
@@ -665,7 +707,11 @@ void mcd_stream_release(void)
 int mcd_stream_close(mcd_vfile *v)
 {
   if (v && v == vf_cur) vf_close();
-  if (v) way_forget(v);
+  if (v)
+  {
+    way_forget(v);
+    v->used = 0;
+  }
   return 0;
 }
 #endif
