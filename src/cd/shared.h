@@ -62,6 +62,8 @@ void s68k_clear_wait(void);
 void s68k_hold_drop(void);
 void s68k_hold_settle(void);
 
+int mcd_held(void);   /* the BIOS' intro goes on until a button (mcd.c) */
+
 #include "macros.h"
 
 #define int8  signed char

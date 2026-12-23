@@ -64,7 +64,7 @@
 #define NO_VALID_CMD  0x07  /* unused */
 #define CD_ERROR      0x08  /* unused */
 #define CD_TOC        0x09
-#define CD_TRACK_MOVE 0x0A  /* unused */
+#define CD_TRACK_MOVE 0x0A  /* GW_MCD: until a button (mcd_hold_intro) */
 #define NO_DISC       0x0B
 #define CD_END        0x0C
 #define CD_TRAY       0x0E  /* unused */

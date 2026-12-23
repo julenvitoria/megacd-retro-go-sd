@@ -20,6 +20,11 @@ int  mcd_load_cd(const char *path);   /* .cue, .iso or .bin; 0 = no CD image */
 void mcd_swap_cd(const char *path);    /* open the tray, change the disc, close it (keeps path) */
 int  mcd_disc_region(void);            /* 'U', 'E' or 'J', after mcd_load_cd() */
 void mcd_reset(void);
+/* The BIOS' intro, round and round until a button; from the next mcd_reset(). A
+ * pad is as gwenesis_io.h has it, a bit at 0 is pressed. */
+void mcd_hold_intro(int on);
+void mcd_hold_frame(unsigned char pad, int menu);    /* every frame; menu: there has been one, its buttons do not count */
+unsigned char mcd_hold_pad(unsigned char pad);       /* what the console is to see of it */
 void mcd_maps_changed(void);
 void mcd_audio(int16_t *fm, const int16_t *psg, int samples);
 void mcd_pcm_lowpass(int hz);         /* a low-pass on the PCM chip alone, at hz (0 = off; -hz = fourth order) */

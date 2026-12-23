@@ -69,7 +69,7 @@ extern int screen_width, screen_height, hint_pending, mode_pal, gwenesis_vdp_vin
 extern unsigned char button_state[3];
 
 static unsigned char host_pad = 0xff;
-void gwenesis_io_get_buttons(void) { button_state[0] = host_pad; }
+void gwenesis_io_get_buttons(void) { button_state[0] = mcd_hold_pad(host_pad); }
 
 static int hint_counter = 0xff, skip_first_vint = 1;
 #define VINT_H32_CYCLES 770u
@@ -330,7 +330,7 @@ int main(int argc, char **argv) {
         }
     }
     reset_emulation();
-    if (mcd) mcd_reset();
+    if (mcd) { mcd_hold_intro(getenv("MCD_INTRO") != NULL); mcd_reset(); }   /* MCD_INTRO: the BIOS' until a button */
 #ifndef MCD_M7
     if (getenv("MCD_DUMP_YM")) {
         /* the YM2612 tables for the console build (src/ym2612_tables.h) */
@@ -364,6 +364,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < npress; i++)
             if (fr >= press_at[i] && fr < press_at[i] + 6) pad &= ~(1 << press_bit[i]);
         host_pad = pad;
+        if (mcd) mcd_hold_frame(host_pad, 0);
         if (mcd && getenv("MCD_STATE")) {   /* MCD_STATE=FILE, with MCD_SAVE_AT=FRAME or MCD_LOAD_AT=FRAME */
             int extra[2] = { hint_counter, skip_first_vint };
             unsigned disc;

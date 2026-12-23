@@ -214,24 +214,25 @@ static const uint8_t keys_map[KEYS_N][3] = { {0,1,2}, {1,0,2}, {0,2,1}, {1,2,0},
 static uint8_t keys_now, keys_saved;
 static char keys_str[12];
 
-static void megacd_keys_load(void)
+/* an option of one byte in its file; n: how many values it has */
+static void megacd_option_load(const char *file, uint8_t *now, uint8_t *saved, int n)
 {
-  FILE *f = fopen(KEYS_FILE, "rb");
+  FILE *f = fopen(file, "rb");
   uint8_t k;
   if (!f) return;
-  if (fread(&k, 1, 1, f) == 1 && k < KEYS_N) keys_now = keys_saved = k;
+  if (fread(&k, 1, 1, f) == 1 && k < n) *now = *saved = k;
   fclose(f);
 }
 
 /* after the menu, not at every press in it */
-static void megacd_keys_save(void)
+static void megacd_option_save(const char *file, uint8_t *now, uint8_t *saved)
 {
-  if (keys_now == keys_saved) return;
-  keys_saved = keys_now;                       /* (tried once: no card, no loop) */
+  if (*now == *saved) return;
+  *saved = *now;                               /* (tried once: no card, no loop) */
   rg_storage_mkdir("/data/megacd");
-  FILE *f = fopen(KEYS_FILE, "wb");
+  FILE *f = fopen(file, "wb");
   if (!f) return;
-  fwrite(&keys_now, 1, 1, f);
+  fwrite(now, 1, 1, f);
   fclose(f);
 }
 
@@ -246,14 +247,16 @@ static bool megacd_submenu_keys(odroid_dialog_choice_t *option, odroid_dialog_ev
   return event == ODROID_DIALOG_ENTER;
 }
 
-void gwenesis_io_get_buttons(void)
+static uint8_t pad_now = 0xff;   /* (the last one, while VOLUME or SELECT is pressed) */
+
+static uint8_t megacd_pad(void)
 {
   odroid_gamepad_state_t host_joystick;
   odroid_input_read_gamepad(&host_joystick);
   if (isZelda) {
-    if (host_joystick.values[ODROID_INPUT_VOLUME]) return;
+    if (host_joystick.values[ODROID_INPUT_VOLUME]) return pad_now;
   } else {
-    if (host_joystick.values[ODROID_INPUT_SELECT]) return;
+    if (host_joystick.values[ODROID_INPUT_SELECT]) return pad_now;
   }
   const int key[3] = { ODROID_INPUT_B, ODROID_INPUT_A, isZelda ? ODROID_INPUT_X : ODROID_INPUT_VOLUME };
   const uint8_t *k = keys_map[keys_now];
@@ -264,14 +267,19 @@ void gwenesis_io_get_buttons(void)
     if (fr >= 1620 && fr <= 4506 && (fr - 1620) % 180 < 6) host_joystick.values[ODROID_INPUT_START] = 1;
   }
 #endif
-  button_state[0] = ~(host_joystick.values[ODROID_INPUT_UP] << PAD_UP |
-                      host_joystick.values[ODROID_INPUT_DOWN] << PAD_DOWN |
-                      host_joystick.values[ODROID_INPUT_LEFT] << PAD_LEFT |
-                      host_joystick.values[ODROID_INPUT_RIGHT] << PAD_RIGHT |
-                      host_joystick.values[key[k[0]]] << PAD_A |
-                      host_joystick.values[key[k[1]]] << PAD_B |
-                      host_joystick.values[key[k[2]]] << PAD_C |
-                      host_joystick.values[ODROID_INPUT_START] << PAD_S);
+  return pad_now = ~(host_joystick.values[ODROID_INPUT_UP] << PAD_UP |
+                     host_joystick.values[ODROID_INPUT_DOWN] << PAD_DOWN |
+                     host_joystick.values[ODROID_INPUT_LEFT] << PAD_LEFT |
+                     host_joystick.values[ODROID_INPUT_RIGHT] << PAD_RIGHT |
+                     host_joystick.values[key[k[0]]] << PAD_A |
+                     host_joystick.values[key[k[1]]] << PAD_B |
+                     host_joystick.values[key[k[2]]] << PAD_C |
+                     host_joystick.values[ODROID_INPUT_START] << PAD_S);
+}
+
+void gwenesis_io_get_buttons(void)
+{
+  button_state[0] = mcd_hold_pad(megacd_pad());
 }
 
 /* The sound goes through the firmware's PCM ring (pcm_attach): its DMA
@@ -802,27 +810,45 @@ static const gw_i18n_entry_t md_filter[] = {
 static char filter_str[8];
 static uint8_t filter_on = 1, filter_saved = 1;
 
-static void megacd_filter_load(void)
+/* "BIOS intro" in the pause menu. Normal: what each BIOS does, and the CDX's and
+   the Multi-Mega's leave theirs for the game after a second. Or in a loop, as a
+   console with no disc in, until a button (mcd_hold_intro): from the next start
+   or reset. One choice for every game, kept on the card. */
+#define INTRO_FILE "/data/megacd/intro.bin"
+static const gw_i18n_entry_t md_intro[] = {
+  { "en", "BIOS intro" }, { "es", "Intro BIOS" }, { "fr", "Intro BIOS" },
+  { "pt", "Intro BIOS" }, { "de", "BIOS-Intro" }, { "it", "Intro BIOS" }, GW_I18N_END };
+static const gw_i18n_entry_t md_normal[] = {
+  { "en", "Normal" }, { "fr", "Normale" }, { "it", "Normale" }, GW_I18N_END };
+static const gw_i18n_entry_t md_loop[] = {
+  { "en", "Loop" }, { "es", "En bucle" }, { "fr", "En boucle" },
+  { "pt", "Repetida" }, { "de", "Schleife" }, { "it", "Ripetuta" }, GW_I18N_END };
+static char intro_str[12];
+static uint8_t intro_loop, intro_saved;
+
+static bool megacd_submenu_intro(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
 {
-  FILE *f = fopen(FILTER_FILE, "rb");
-  uint8_t k;
-  if (f) {
-    if (fread(&k, 1, 1, f) == 1) filter_on = filter_saved = k != 0;
-    fclose(f);
-  }
-  mcd_pcm_lowpass(filter_on ? FILTER_HZ : 0);
+  (void)repeat;
+  if (event == ODROID_DIALOG_ENTER || event == ODROID_DIALOG_PREV || event == ODROID_DIALOG_NEXT) intro_loop = !intro_loop;
+  snprintf(option->value, sizeof intro_str, "%s", gw_i18n(intro_loop ? md_loop : md_normal));
+  return false;
 }
 
-/* after the menu, not at every press in it */
-static void megacd_filter_save(void)
+static void megacd_options_load(void)
 {
-  if (filter_on == filter_saved) return;
-  filter_saved = filter_on;
-  rg_storage_mkdir("/data/megacd");
-  FILE *f = fopen(FILTER_FILE, "wb");
-  if (!f) return;
-  fwrite(&filter_on, 1, 1, f);
-  fclose(f);
+  megacd_option_load(KEYS_FILE, &keys_now, &keys_saved, KEYS_N);
+  megacd_option_load(FILTER_FILE, &filter_on, &filter_saved, 2);
+  megacd_option_load(INTRO_FILE, &intro_loop, &intro_saved, 2);
+  mcd_pcm_lowpass(filter_on ? FILTER_HZ : 0);
+  mcd_hold_intro(intro_loop);
+}
+
+static void megacd_options_save(void)
+{
+  mcd_hold_intro(intro_loop);
+  megacd_option_save(KEYS_FILE, &keys_now, &keys_saved);
+  megacd_option_save(FILTER_FILE, &filter_on, &filter_saved);
+  megacd_option_save(INTRO_FILE, &intro_loop, &intro_saved);
 }
 
 static bool megacd_submenu_filter(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
@@ -892,6 +918,7 @@ static bool megacd_load(const char *path)
 static bool megacd_submenu_reset(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
 {
   if (event == ODROID_DIALOG_ENTER) {
+    mcd_hold_intro(intro_loop);                /* (changed in this same menu) */
     reset_emulation();
     mcd_reset();
   }
@@ -1214,14 +1241,13 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     }
   }
   megacd_bram_load();
+  megacd_options_load();
   reset_emulation();
   mcd_reset();
   hint_counter = 0xff;
   skip_first_vint = 1;
 
   disc_look();
-  megacd_keys_load();
-  megacd_filter_load();
 
   /* only now: the dialog takes memory that the sound buffers need */
   if (bios_unknown) megacd_notice(gw_i18n(md_bios_unknown), bios_path);
@@ -1249,6 +1275,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
       {301, "Profiler", prof_str, 1, &megacd_submenu_prof},
 #endif
       {305, gw_i18n(md_filter), filter_str, 1, &megacd_submenu_filter},
+      {306, gw_i18n(md_intro), intro_str, 1, &megacd_submenu_intro},
       {304, gw_i18n(md_cart), cart_str, 1, &megacd_submenu_cart},
       {302, gw_i18n(md_disc), disc_str, 1, &megacd_submenu_disc},
       ODROID_DIALOG_CHOICE_LAST};
@@ -1256,10 +1283,11 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
       const int n = sizeof options / sizeof options[0];
       options[n - 2] = options[n - 1];
     }
+    uint32_t t = HAL_GetTick();
     common_emu_input_loop(&joystick, options, &megacd_repaint);
     megacd_state_notice();
-    megacd_keys_save();
-    megacd_filter_save();
+    megacd_options_save();
+    mcd_hold_frame(megacd_pad(), HAL_GetTick() - t > 100);   /* (the menu goes at a press, not when it is let go) */
     common_emu_input_loop_handle_turbo(&joystick);
     /* a frame is drawn or skipped (no VDP lines, no swap) to keep up with
        the sound */

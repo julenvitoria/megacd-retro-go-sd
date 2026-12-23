@@ -158,6 +158,44 @@ int mcd_load_cd(const char *path)
   return r;
 }
 
+/* ---- the BIOS' intro until a button ----
+ * With a disc in, the CDX's and the Multi-Mega's leave theirs for the game a
+ * second after it starts, and others stay in it until START. With this on, the
+ * drive says from the reset that it is looking for a track, and all of them go
+ * on with their picture and their music, as with no disc in. After 20 seconds
+ * they give the disc up, and one that came later would not do: a button turns
+ * the console off and on, with the disc there from the start. And START is
+ * pressed for the player: after one second, when all know of the disc, and
+ * twice more, as the first Japanese ones and JVC's have their control panel
+ * before the game. No game starts in less than six. */
+#define HOLD_END 306
+static unsigned char hold_on, hold_was;
+static int hold_frames;   /* 0: no; -1: until a button; since that button */
+static void mcd_power_on(int hold);
+
+int mcd_held(void) { return hold_frames < 0; }
+
+void mcd_hold_intro(int on) { hold_on = on != 0; }
+
+void mcd_hold_frame(unsigned char pad, int menu)
+{
+  unsigned char now = menu ? 0xf0 : ~pad & 0xf0;   /* START, A, C, B */
+  unsigned char pressed = menu ? 0 : now & ~hold_was;
+  hold_was = now;
+  if (hold_frames < 0 && pressed)
+  {
+    reset_emulation();
+    mcd_power_on(1);
+  }
+  else if (hold_frames > 0 && ++hold_frames > HOLD_END) hold_frames = 0;
+}
+
+unsigned char mcd_hold_pad(unsigned char pad)
+{
+  if (!hold_frames) return pad;
+  return (unsigned)(hold_frames % 120 - 60) < 6 ? 0x7f : 0xff;
+}
+
 /* ---- another disc in the drive ----
  * The tray stays open for a while, so that the BIOS and the game see it. */
 static const char *swap_path;
@@ -167,6 +205,7 @@ void mcd_swap_cd(const char *path)
 {
   swap_path = path;
   swap_frames = 90;
+  hold_frames = 0;
   cdd.status = CD_OPEN;
   cdd.pending = 0;
   cdd.latency = 0;
@@ -184,8 +223,10 @@ static void mcd_swap_frame(void)
 
 static int intro;   /* 1 from the reset to the game's start (pcm_level) */
 
-void mcd_reset(void)
+static void mcd_power_on(int hold)
 {
+  hold_frames = hold;
+  hold_was = 0xf0;
   /* The pads' control registers, by which a BIOS knows the power from the RESET
    * button: at the button, the ones of the first Mega-CDs open the tray. */
   for (int i = 4; i < 7; i++) gwenesis_io_set_reg(i, 0);
@@ -193,6 +234,8 @@ void mcd_reset(void)
   intro = 1;
   mcd_maps_changed();
 }
+
+void mcd_reset(void) { mcd_power_on(hold_on && cdd.loaded ? -1 : 0); }
 
 /* After any change to m68k/s68k.memory_map: the Thumb-2 core keeps its own
  * copy of which pages are plain memory. */
@@ -211,6 +254,8 @@ void mcd_maps_changed(void)
 void mcd_state_loaded(void)
 {
   intro = 0;
+  hold_frames = cdd.status == CD_TRACK_MOVE ? -1 : 0;   /* saved in the intro */
+  hold_was = 0xf0;
   swap_frames = 0;
   if (cdd.status == CD_OPEN && cdd.loaded) cdd.status = CD_TOC;
   mcd_maps_changed();

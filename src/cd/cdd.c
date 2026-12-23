@@ -210,6 +210,12 @@ void cdd_init(int samplerate)
   blip_set_rates(snd.blips[2], 44100, samplerate);
 }
 
+/* GW_MCD */
+static int cdd_at_rest(void)
+{
+  return !cdd.loaded ? NO_DISC : mcd_held() ? CD_TRACK_MOVE : CD_TOC;
+}
+
 void cdd_reset(void)
 {
   /* reset drive access latency */
@@ -222,7 +228,7 @@ void cdd_reset(void)
   cdd.lba = 0;
 
   /* reset status */
-  cdd.status = cdd.loaded ? CD_TOC : NO_DISC;
+  cdd.status = cdd_at_rest();
   
   /* reset pending flag */
   cdd.pending = 0;
@@ -2147,7 +2153,7 @@ void cdd_process(void)
     case 0x01:  /* Stop Drive */
     {
       /* update status */
-      cdd.status = cdd.loaded ? CD_TOC : NO_DISC;
+      cdd.status = cdd_at_rest();
 
       /* no audio track playing */
       scd.regs[0x36>>1].byte.h = 0x01;
@@ -2358,7 +2364,7 @@ void cdd_process(void)
       scd.regs[0x36>>1].byte.h = 0x01;
 
       /* update status */
-      cdd.status = cdd.loaded ? CD_TOC : NO_DISC;
+      cdd.status = cdd_at_rest();
 
       /* RS1-RS8 ignored, expects CD_STOP in RS0 once */
       scd.regs[0x38>>1].w = (CD_STOP << 8) | 0x0f;

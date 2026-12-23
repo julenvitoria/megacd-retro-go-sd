@@ -88,6 +88,17 @@ faint hiss, which this console's speaker brings out: a steady "shhh" in games su
 as Mighty Morphin Power Rangers. **Hiss filter**, in the menu's Options, takes it
 away; it is on unless you take it off, and the choice is kept for every game.
 
+### The BIOS' intro
+
+What comes before the game is the BIOS' own, and each one takes its time: the CDX's
+and the Multi-Mega's leave for the game as soon as they know of the disc, a second or
+two after their picture comes up; the other American and European ones, some ten
+seconds later; and the Japanese ones wait for START. **BIOS intro**, in the menu's
+Options, can also leave it **in a loop**, with its picture and its music, as a console
+with no disc in does. Any button then turns the console off and on, with the disc in,
+and the game comes by itself in some ten seconds. It goes from the next start or
+**Reset**, and the choice is kept for every game.
+
 ### The RAM cartridge
 
 Some games need the Mega-CD's RAM cartridge to save (Nobunaga no Yabou: Haouden).

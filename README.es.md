@@ -92,6 +92,17 @@ juegos como Mighty Morphin Power Rangers. **Filtro siseo**, en las Opciones del
 menú, lo quita; está puesto si no lo quitas, y lo que elijas vale para todos los
 juegos.
 
+### La intro de la BIOS
+
+Lo que sale antes del juego es de la propia BIOS, y cada una tarda lo suyo: las de la
+CDX y la Multi-Mega pasan al juego en cuanto reconocen el disco, un segundo o dos
+después de que salga su imagen; las demás americanas y europeas, unos diez segundos
+más tarde, y las japonesas esperan a que pulses START. **Intro BIOS**, en las Opciones
+del menú, puede dejarla además **en bucle**, con su imagen y su música, como hace una
+consola sin disco. Cualquier botón apaga y enciende entonces la consola con el disco
+puesto, y el juego sale solo en unos diez segundos. Vale desde el siguiente arranque o
+**Reset**, y lo que elijas se guarda para todos los juegos.
+
 ### El cartucho de memoria
 
 Algunos juegos necesitan el cartucho de memoria del Mega-CD para guardar (Nobunaga
