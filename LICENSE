@@ -52,6 +52,14 @@ Gwenesis, the Mega Drive emulator -- src/gwenesis/ (git submodule)
     - the serial EEPROM (src/bus/gwenesis_eeprom.c), by Sylver Bruneau, ported
       from Genesis Plus GX's eeprom_i2c.c, Copyright (C) 2007-2026 Eke-Eke;
     - its own copy of Musashi (as above).
+  Permission for this core: the GNU licences do not allow the non-commercial
+  condition of those pieces, so its authors were asked to agree, each for
+  their own code, to this: "I allow my code in Gwenesis to be combined with
+  those non-commercial pieces in megacd-retro-go-sd, and the result to be
+  distributed, as source and binary, for non-commercial use." ("Those pieces":
+  the Mega-CD part of Genesis Plus GX, Marat Fayzullin's Z80, MAME's YM2612
+  and this version of Musashi.) Their code keeps its licence. Agreed by:
+    - bzhxx, 25 December 2026 (on Discord).
 
 Retro-Go SD core SDK -- sdk/ (from sylverb's retro-go-sd-templates)
   The bridge and build glue (sdk/src, sdk/tools, sdk/ld, sdk/Makefile):
