@@ -15,7 +15,10 @@ sigue en obras: mira lo que falta más abajo.
   vuelve al menú; si es una versión desconocida o modificada, avisa y sigue.
 - **Los juegos:** en `/roms/megacd/`, en `.cue` con sus `.bin` o `.iso` y la
   música en `.wav` o `.bin`, sin comprimir, o en `.chd` (más abajo). Ni MP3 ni
-  OGG. Cada juego puede ir en su carpeta.
+  OGG. Cada juego puede ir en su carpeta: si dentro hay un `.cue`, la lista
+  enseña el juego y no la carpeta (hace falta Retro-Go v2.0.0). Pon un solo
+  `.cue` en cada una: de varios, la v2.0.0 solo enseña uno. **Borrar un juego
+  así desde Retro-Go borra su carpeta**, con todo lo que haya dentro.
 - **Los botones:** B es la A del mando, A es la B y GAME es START. La C es
   START en la consola de Zelda y PAUSE/SET en la de Mario, donde el menú se
   abre con TIME. «Teclas: A-B-C», en las opciones del menú, los cambia para
@@ -141,7 +144,7 @@ tienen que ser **iguales salvo el número**, que va detrás de `Disc`, `Disk` o
 /roms/megacd/Night Trap Disc 2/Night Trap Disc 2.cue
 ```
 
-También valen los dos en la misma carpeta. El número es de una cifra (1 a 9).
+También valen los dos en la misma carpeta, pero Retro-Go v2.0.0 solo enseña uno en la lista. El número es de una cifra (1 a 9).
 
 ## Qué falta
 

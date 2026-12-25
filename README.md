@@ -15,7 +15,10 @@ work in progress: see what is missing below.
   is an unknown or modified version, it warns and goes on.
 - **The games:** in `/roms/megacd/`, as `.cue` with their `.bin` or `.iso` and
   the music as `.wav` or `.bin`, uncompressed, or as a `.chd` (below). No MP3 or
-  OGG. Each game may have its own folder.
+  OGG. Each game may have its own folder: with a `.cue` in it, the list shows
+  the game and not the folder (it needs Retro-Go v2.0.0). Put one `.cue` in
+  each: of several, v2.0.0 shows only one. **Deleting such a game from Retro-Go
+  deletes its folder**, with all that is in it.
 - **The buttons:** B is the pad's A, A is its B and GAME is START. C is START on
   the Zelda console and PAUSE/SET on the Mario one, where the menu opens with
   TIME. "keys: A-B-C", in the menu's options, changes them for every game.
@@ -135,7 +138,7 @@ same except for the number**, which goes after `Disc`, `Disk` or `CD`:
 /roms/megacd/Night Trap Disc 2/Night Trap Disc 2.cue
 ```
 
-Both in the same folder works too. The number has one digit (1 to 9).
+Both in the same folder works too, but Retro-Go v2.0.0 then lists only one. The number has one digit (1 to 9).
 
 ## What is missing
 

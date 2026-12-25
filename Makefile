@@ -140,12 +140,9 @@ pack: $(TARGET_BIN) $(PAD_LOGO) $(HEADER_LOGO) tools/xip_pack.py
 	$(V)$(ECHO) [ PACK CORE ] $(PACKED_BIN) version=$(CORE_VERSION)
 	$(V)python3 $(PACK_CORE) \
 		--elf $(TARGET_ELF) --bin $(TARGET_BIN) \
-		--system-name "Sega Mega-CD" --dirname $(ROM_DIRNAME) \
-		--extensions "cue iso chd" \
+		--system name="Sega Mega-CD",dirname=$(ROM_DIRNAME),ext="cue iso chd",parse=cdrom,pad_logo=$(PAD_LOGO),header_logo=$(HEADER_LOGO) \
 		--core-name "Mega-CD" \
 		--version "$(CORE_VERSION)" \
-		--pad-logo $(PAD_LOGO) \
-		--header-logo $(HEADER_LOGO) \
 		--logo-invert \
 		--nm $(if $(GCC_PATH),$(GCC_PATH)/)arm-none-eabi-nm \
 		--objcopy $(if $(GCC_PATH),$(GCC_PATH)/)arm-none-eabi-objcopy \
