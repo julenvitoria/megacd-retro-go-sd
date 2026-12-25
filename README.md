@@ -174,8 +174,16 @@ branch `cpu68k` (it copies `src/cpu68k` with `src/cpu68k/sync_from_megacd.sh`).
 
 ## Credits
 
-- Musashi (`src/m68k`), by Karl Stenerud, in the version adapted for
-  Gwenesis by bzhxx and Sylverb; see `src/m68k/readme.txt` for its licence.
+- [Genesis Plus GX](https://github.com/ekeeke/Genesis-Plus-GX), by Eke-Eke,
+  from Charles Mac Donald's Genesis Plus: all the Mega-CD hardware (`src/cd`).
+- [Gwenesis](https://github.com/bzhxx/gwenesis), by bzhxx, with Sylver Bruneau
+  (sylverb): the Mega Drive (`src/gwenesis`). Inside it, the Z80 by Marat
+  Fayzullin, the YM2612 by Jarek Burczynski and Tatsuyuki Satoh (MAME) with
+  Eke-Eke's work, and the SN76489 by Maxim.
+- Musashi (`src/m68k`), by Karl Stenerud, with Eke-Eke's changes for Genesis
+  Plus GX, in the version adapted for Gwenesis by bzhxx and Sylverb; see
+  `src/m68k/readme.txt` for its licence.
+- blip_buf (`src/cd/blip_buf.c`), by Shay Green.
 - SingleStepTests/680x0 by Thomas Harte and contributors (the test data is
   not included; `make -C test68k data SST=...` converts it).
 - The SDK (`sdk/`) comes from sylverb's retro-go-sd-templates.
@@ -188,3 +196,7 @@ Mega-CD hardware, the Z80 and YM2612 emulators, Musashi 3.x) allow
 non-commercial use only, so the whole may be shared freely but not sold or used
 commercially, and a modified version must come with all its source code. This
 project's own code is MIT. No BIOS and no game is included: use your own.
+Each release carries the licences in one file and the complete source code.
+
+Mega-CD, Sega CD and Mega Drive are trademarks of Sega. This project has
+nothing to do with Sega.

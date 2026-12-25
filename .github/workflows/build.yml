@@ -37,6 +37,7 @@ jobs:
         run: |
           make -j$(nproc)
           sha256sum megacd.bin
+          python3 tools/release_files.py
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -51,5 +52,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: megacd.bin
+          files: |
+            megacd.bin
+            build/release/megacd-LICENSES.txt
+            build/release/megacd-source.zip
           fail_on_unmatched_files: true

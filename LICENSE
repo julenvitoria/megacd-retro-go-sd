@@ -31,9 +31,12 @@ blip_buf -- src/cd/blip_buf.c, blip_buf.h, and src/cd/mcd_blip.h (the
   Copyright (C) 2003-2009 Shay Green; changes by Eke-Eke for Genesis Plus GX.
   Licence: GNU LGPL 2.1 or later.
 
-Musashi M680x0 emulator, version 3.x -- src/m68k/
-  Copyright 1998-2001 Karl Stenerud; adapted for Gwenesis by bzhxx and
-  Sylverb. Licence: "free for any non-commercial purpose", src/m68k/readme.txt.
+Musashi M680x0 emulator, version 3.32 -- src/m68k/
+  Copyright 1998-2001 Karl Stenerud; modified by Eke-Eke for Genesis Plus GX
+  (the list is in m68k.h), then for Gwenesis by bzhxx and Sylverb, then here.
+  Licence: "free for any non-commercial purpose", src/m68k/readme.txt. (Karl
+  Stenerud now publishes Musashi under the MIT licence; this copy, with the
+  others' changes, came with the terms above.)
 
 Gwenesis, the Mega Drive emulator -- src/gwenesis/ (git submodule)
   By bzhxx and contributors (github.com/bzhxx/gwenesis); this fork,
@@ -46,16 +49,21 @@ Gwenesis, the Mega Drive emulator -- src/gwenesis/ (git submodule)
       licence (non-commercial). src/ym2612_tables.h is generated from it;
     - SN76489 (src/sound/gwenesis_sn76489.c), by Maxim, 2001-2002: no
       licence stated in the file;
+    - the serial EEPROM (src/bus/gwenesis_eeprom.c), by Sylver Bruneau, ported
+      from Genesis Plus GX's eeprom_i2c.c, Copyright (C) 2007-2026 Eke-Eke;
     - its own copy of Musashi (as above).
 
 Retro-Go SD core SDK -- sdk/ (from sylverb's retro-go-sd-templates)
   The bridge and build glue (sdk/src, sdk/tools, sdk/ld, sdk/Makefile):
   MIT, sdk/LICENSE. The headers under sdk/include/Core come from the Game &
   Watch Retro-Go SD firmware (github.com/sylverb/game-and-watch-retro-go-sd)
-  and keep its licence: GNU GPL version 2.
+  and keep its licence: GNU GPL version 2. One of them, bilinear.h, is
+  OpenMV's: Copyright (c) 2013-2019 Ibrahim Abdelkader and Kwabena W. Agyeman,
+  MIT (its head).
 
 CMSIS -- sdk/include/Drivers/CMSIS/
   Copyright (c) Arm Limited. Licence: Apache 2.0 (the head of each file).
+  Headers the build reads: megacd.bin has no code of theirs.
 
 STM32H7xx HAL -- sdk/include/Drivers/STM32H7xx_HAL_Driver/ and
   sdk/include/Drivers/CMSIS/Device/ST/
@@ -65,6 +73,22 @@ STM32H7xx HAL -- sdk/include/Drivers/STM32H7xx_HAL_Driver/ and
 FatFs -- headers under sdk/include/Core/Src/porting/lib/FatFs/
   Copyright (C) 2022 ChaN. Licence: FatFs's own (BSD-style, one clause), in
   the head of ff.h.
+
+
+C library -- not in this repository: the compiler puts a few functions of it
+  in megacd.bin. newlib's sinf(), Copyright (c) 2018 Arm Ltd, BSD 3-Clause
+  (licenses/newlib-sinf.txt); libgcc's arithmetic, Copyright (C) Free Software
+  Foundation, GNU GPL version 3 with the GCC Runtime Library Exception.
+
+The full texts of the GNU GPL versions 2 and 3, the GNU LGPL 2.1 and the
+Apache License 2.0 are in licenses/; the GNU AGPL version 3, in
+src/gwenesis/LICENSE. Every release carries all of these notices in one file,
+megacd-LICENSES.txt, and the complete source code (tools/release_files.py).
+
+Changed files: the pieces above were modified for this core, by julenvitoria,
+in 2026. What changed in each file, and when, is in the git history of this
+repository and of the fork of Gwenesis; in src/cd/, the changes to Genesis Plus
+GX's files are also marked GW_MCD.
 
 
 2. This project's own code: MIT
