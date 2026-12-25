@@ -323,7 +323,7 @@ static void megacd_sound_submit(void)
     snd_ring[h] = mix[i];
     h = (h + 1) & (SND_RING - 1);
   }
-  __DMB();
+  __asm volatile("dmb" ::: "memory");      /* the samples before the head */
   snd_head = (uint16_t)h;
 }
 
