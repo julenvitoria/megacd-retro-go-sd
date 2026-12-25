@@ -48,6 +48,7 @@
 
 #include "gw_core_bridge.h"
 #include "md_i18n.h"
+#include "xip.h"
 
 bool get_ofw_is_mario(void);
 
@@ -1042,6 +1043,7 @@ static bool megacd_load_bios(int region)
     /* byte-swapped, as Gwenesis keeps the cartridge ROM */
     const unsigned char *data = odroid_overlay_cache_file_in_flash(path, &size, true);
     if (data) {
+      mcd_dcache_flush();
       printf("MEGACD: BIOS %s\n", path);
       if (!megacd_bios_is_sega(data, size)) {
         printf("MEGACD: not a BIOS (%lu bytes)\n", (unsigned long)size);

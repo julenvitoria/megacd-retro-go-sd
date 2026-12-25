@@ -141,6 +141,7 @@ int app_main_megacd(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
 	uint8_t *file = odroid_overlay_cache_file_in_flash_relocate_cancellable(mcd_core_path, &size, false, relocate_cb);
 	if (!file && odroid_overlay_progress_poll_cancel()) odroid_system_switch_app(0);   /* B: back to the menu */
 	if (!file || size < g_foot.xip_offset + g_foot.xip_size) return mcd_main_no_xip(4);
+	mcd_dcache_flush();                  /* (the instruction cache, below) */
 	uint32_t delta = (uint32_t)file + g_foot.xip_offset - g_foot.xip_vma;
 	mcd_xip_delta = delta;
 

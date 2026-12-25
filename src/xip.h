@@ -20,3 +20,17 @@ typedef struct {
 	uint32_t ram_relocs_offset;   /* bitmap, one bit per word of the RAM image */
 	uint32_t ram_relocs_size;     /* bytes */
 } mcd_xip_footer_t;
+
+/* Write back and drop the whole data cache of the Cortex-M7 (STM32H7B0: 16 KB,
+ * 4 ways of 128 sets of 32 bytes), line by line through DCCISW. A precaution
+ * after a file is copied to the external flash: what is read next is the
+ * copy, never what the cache might hold of that part of the flash from before.
+ * (DTCM, where the stack is, does not go through the cache.) */
+static inline void mcd_dcache_flush(void)
+{
+	__asm volatile("dsb");
+	for (uint32_t way = 0; way < 4; way++)
+		for (uint32_t set = 0; set < 128; set++)
+			*(volatile uint32_t *)0xE000EF74 = way << 30 | set << 5;
+	__asm volatile("dsb\n isb");
+}
