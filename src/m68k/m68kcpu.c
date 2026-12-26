@@ -398,7 +398,7 @@ void m68k_run(unsigned int cycles)
 
 #ifdef GWENESIS_MCD
     /* 68K bus access refresh delay (Mega Drive / Genesis specific, main CPU only) */
-    if (m68k_cur == &m68k && m68ki_cpu.cycles >= m68ki_cpu.refresh_cycles && mcd_refresh_on)
+    if (m68k_cur == &m68k && (int)(m68ki_cpu.cycles - m68ki_cpu.refresh_cycles) >= 0 && mcd_refresh_on)
     {
       m68ki_cpu.refresh_cycles = m68ki_cpu.cycles + (128*7);
       m68ki_cpu.cycles += (2*7);

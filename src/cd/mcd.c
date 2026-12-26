@@ -267,9 +267,15 @@ void mcd_frame_start(void)
   scd.cycles = 0;
 }
 
+/* how far the main 68000 went past the end of the line, or of its last run: where an
+ * interrupt that comes now found it (cpu68k.c, irq_in_wait). The runs that scd_update()
+ * makes of a line may end before it. */
+unsigned int mcd_main_over;
+
 void mcd_line(unsigned int cycles)
 {
   scd_update(cycles);
+  mcd_main_over = m68k.cycles - cycles;
 }
 
 void mcd_frame_end(void)

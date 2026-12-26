@@ -259,13 +259,56 @@ static __attribute__((noinline,section(".xtext.hc"))) void run_irq_delay(void) {
 }
 #endif
 
+#ifdef GWENESIS_MCD
+/* The assembly looks at the cycles after a taken branch, so an interrupt comes
+ * in between two turns of a loop. One that reads a counter twice,
+ *     MOVE x,Dn / CMP x,Dn / BEQ to the MOVE
+ * and waits for the interrupt to change it, only ends if it comes in between the
+ * MOVE and the CMP: Chuck Rock's intro stopped for good at its first drawing. If
+ * the main 68000's time was over during the MOVE, back to the CMP: what came
+ * after has changed nothing but the flags, which the CMP sets. */
+extern unsigned int mcd_main_over;       /* master cycles past the end of its last run or line (src/cd/mcd.c) */
+
+static __attribute__((noinline,section(".xtext.hc"))) void irq_in_wait(void) {
+    unsigned pc = REG_PC, move = cpu68k_read16(pc), ea = move & 0x3F, size = move >> 12;
+    if (size - 1 > 2 || (move & 0x1C0) || !((ea & 0x38) == 0x10 || (ea & 0x38) == 0x28 || (ea & 0x3E) == 0x38)) return;
+    unsigned n = 2 * op_words(move);
+    if (cpu68k_read16(pc + n) != (0xB000 | (move & 0xE00) | (size == 1 ? 0 : size == 3 ? 0x40 : 0x80) | ea)) return;
+    for (unsigned i = 2; i < n; i += 2) if (cpu68k_read16(pc + i) != cpu68k_read16(pc + n + i)) return;
+    if (cpu68k_read16(pc + 2 * n) != (0x6700 | (0xFE - 2 * n))) return;
+    unsigned first = (size == 2 ? 8 : 4) + 2 * n, rest = first + (size == 2 ? 2 : 0) + 10;  /* the MOVE; the CMP and the BEQ */
+    if (mcd_main_over < rest * 7 || mcd_main_over > (first + rest + 8) * 7) return;             /* (8: a line's refreshes, charged at its end) */
+    /* x is in the work RAM, and is still what the MOVE read (it was a turn of this loop) */
+    unsigned a = (ea & 0x38) == 0x38 ? 0 : REG_A[ea & 7];
+    if (ea == 0x39) a = cpu68k_read32(pc + 2);
+    else if (n > 2) a += (int16)cpu68k_read16(pc + 2);
+    unsigned mask = size == 1 ? 0xFF : size == 3 ? 0xFFFF : 0xFFFFFFFF;
+    if ((a & 0xFFFFFF) < 0xE00000) return;
+    unsigned x = size == 1 ? cpu68k_read8(a) : size == 3 ? cpu68k_read16(a) : cpu68k_read32(a);
+    if ((x ^ REG_D[(move >> 9) & 7]) & mask) return;
+    REG_PC = pc + n;
+    m68ki_cpu.cycles = m68ki_cpu.cycles > rest * 7 ? m68ki_cpu.cycles - rest * 7 : 0;    /* (a frame may have just begun) */
+}
+#endif
+
 /* ---- run loop: the shape of m68k_run ---- */
 
 void cpu68k_run(unsigned int cycles) {
-    if (m68ki_cpu.cycles >= cycles) return;
+#ifdef GWENESIS_MCD
+    if (m68k_cur == &m68k && CPU_INT_LEVEL > FLAG_INT_MASK) irq_in_wait();
+#endif
+    if (m68ki_cpu.cycles >= cycles) {
+#ifdef GWENESIS_MCD
+        if (m68k_cur == &m68k) mcd_main_over = m68ki_cpu.cycles - cycles;
+#endif
+        return;
+    }
     m68ki_check_interrupts();
     if (CPU_STOPPED) {
         m68ki_cpu.cycles = cycles;
+#ifdef GWENESIS_MCD
+        if (m68k_cur == &m68k) mcd_main_over = 0;
+#endif
         return;
     }
     m68ki_set_address_error_trap()
@@ -321,6 +364,9 @@ void cpu68k_run(unsigned int cycles) {
         }
         m68ki_check_interrupts();
     }
+#ifdef GWENESIS_MCD
+    if (m68k_cur == &m68k) mcd_main_over = m68ki_cpu.cycles - cycles;
+#endif
 #ifdef CPU68K_MULTI
     m68ki_cpu.cycle_end = 0;    /* not running (Genesis Plus GX's Mega-CD sync) */
 #else
