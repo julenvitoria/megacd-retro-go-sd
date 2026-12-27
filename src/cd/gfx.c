@@ -279,22 +279,6 @@ void dot_ram_1_write8(unsigned int address, unsigned int data)
 
 
 /***************************************************************/
-/*  WORD-RAM 0 & 1 seen directly by a CPU (1M Mode)  GW_MCD     */
-/*  ($200000-$21FFFF on the MAIN-CPU, $0C0000-$0DFFFF on the    */
-/*  SUB-CPU): every other word of the 2M layout, so handlers.   */
-/***************************************************************/
-
-unsigned int bank_ram_0_read8(unsigned int address)  { return WRAM_RB(WRAM_1M(0, address & 0x1ffff)); }
-unsigned int bank_ram_1_read8(unsigned int address)  { return WRAM_RB(WRAM_1M(1, address & 0x1ffff)); }
-unsigned int bank_ram_0_read16(unsigned int address) { return WRAM_RW(WRAM_1M(0, address & 0x1fffe)); }
-unsigned int bank_ram_1_read16(unsigned int address) { return WRAM_RW(WRAM_1M(1, address & 0x1fffe)); }
-void bank_ram_0_write8(unsigned int address, unsigned int data)  { WRAM_WB(WRAM_1M(0, address & 0x1ffff), data); }
-void bank_ram_1_write8(unsigned int address, unsigned int data)  { WRAM_WB(WRAM_1M(1, address & 0x1ffff), data); }
-void bank_ram_0_write16(unsigned int address, unsigned int data) { WRAM_WW(WRAM_1M(0, address & 0x1fffe), data); }
-void bank_ram_1_write16(unsigned int address, unsigned int data) { WRAM_WW(WRAM_1M(1, address & 0x1fffe), data); }
-
-
-/***************************************************************/
 /*  WORD-RAM 0 & 1 CELL image MAIN-CPU interface (1M Mode)     */
 /***************************************************************/
 
@@ -721,8 +705,9 @@ void gfx_update(int cycles)
       /* render lines */
       while (lines--)
       {
-        /* process dots to image buffer */
-        gfx_render(gfx.bufferStart, scd.regs[0x62>>1].w & 0x1ff);
+        /* process dots to image buffer (GW_MCD: not in 1M mode, where Genesis Plus GX
+         * draws in a copy that the way back to 2M mode overwrites) */
+        if (!(scd.regs[0x02>>1].byte.l & 0x04)) gfx_render(gfx.bufferStart, scd.regs[0x62>>1].w & 0x1ff);
 
         /* increment image buffer start index for next line (8 pixels/line) */
         gfx.bufferStart += 8;

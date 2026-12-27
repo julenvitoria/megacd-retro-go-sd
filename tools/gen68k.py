@@ -81,6 +81,7 @@ class Handler:
         self.cold = []
         self.musashi = None             # (a thunk: the Musashi handler)
         self.n = 0
+        self.cyc = 0
 
     def e(self, *lines):
         self.lines.extend(lines)
@@ -93,6 +94,7 @@ class Handler:
         """Charge c 68000 cycles (no flags touched)."""
         if c:
             self.e('subw r6, r6, #%d' % (c * MUL))
+            self.cyc = max(self.cyc, c)
 
     def dispatch(self, check=False, poll=False):
         self.e('DISPATCH_CHECK' if check else 'DISPATCH_POLL' if poll else 'DISPATCH')
@@ -348,6 +350,33 @@ class Handler:
                'str r1, [r4, #60]')
         self.write('l')
 
+    def keep_opcode(self):
+        """The slow writes want the opcode in r0 (SLOW_CALL). A handler that has
+        reused r0 by then gives the first of its opcodes in r12 instead."""
+        used = any(re.match(r'(?!str|cmp|cmn|tst|teq|push|msr|b\b|cb)\w+(\.w)? r0,', l)
+                   for l in self.lines)
+        ops = [i for i, idx in enumerate(self.gen.table) if idx == self.idx] if used else []
+        if not ops:
+            return
+        cold = []
+        for l in self.cold:
+            m = re.match(r'bl (cpu68k_wr\d+_slow)$', l)
+            if m:
+                cold += ['movw r12, #0x%04X' % ops[0], 'bl %s_op' % m.group(1)]
+            else:
+                cold.append(l)
+        self.cold = cold
+
+    def check_end(self, hot):
+        """Mega-CD: is the run over? after the instructions of more than 12
+        cycles that use memory too, and after all those that are not in ITCM.
+        With the check only at the branches a CPU went past the end by a whole
+        MOVEM and what followed it, and could write a register ahead of the
+        other CPU, which does it earlier: Lunar - Eternal Blue stopped for good at its title.
+        (The short ones in ITCM have no room for it.)"""
+        if not hot or self.cyc > (HOT_CHECK if self.cold else 24):
+            self.lines = ['DISPATCH_POLL' if l == 'DISPATCH' else l for l in self.lines]
+
     def text(self):
         out = ['', '    .thumb_func', '%s:' % self.name]
         out += ['    ' + l if not l.endswith(':') else l for l in self.lines]
@@ -486,7 +515,7 @@ def gen_bcc(g):
             h.cycles(10)
             h.dispatch(check=True)
         idle = cond in ('ne', 'eq')
-        g.assign(h, [0x6000 | (c << 8) | d for d in range(1, 255) if not (idle and d == 0xFA) and not (cond == 't' and d == 0xFE)
+        g.assign(h, [0x6000 | (c << 8) | d for d in range(1, 255) if not (idle and d in (0xFA, 0xF8, 0xF6)) and not (cond == 't' and d == 0xFE)
                      and not (cond in VC_WAIT and d == 0xFC)], 'bcc')
         if cond in VC_WAIT:
             gen_bcc_vcounter(g, c, cond)
@@ -494,6 +523,8 @@ def gen_bcc(g):
             gen_bra_self(g)
         if idle:
             gen_bcc_idle(g, c, cond)
+            gen_bcc_vblank(g, c, cond, 0xF8)
+            gen_bcc_vblank(g, c, cond, 0xF6)
         # .w
         h = g.new('b%s_w' % cond)
         taken = h.lab()
@@ -600,6 +631,42 @@ def gen_bcc_idle(g, c, cond):
         '#endif')
     h.dispatch(check=True)
     g.assign(h, [0x6000 | (c << 8) | 0xFA], 'bcc')
+
+
+def gen_bcc_vblank(g, c, cond, d):
+    """B<ne|eq>.S back to a BTST #3 of the VDP status, d16(An) or (xxx).L: the
+    main CPU waiting for the VBlank, or for its end (Fatal Fury Special: up to
+    2000 turns a frame, a fifth of its instructions). The flag changes between
+    two runs only: all the turns left in the run at once, with the same
+    cycles."""
+    h = g.new('b%s_s_vb%d' % (cond, 254 - d))
+    taken = h.lab()
+    no = h.lab()
+    branch_if(h, cond, taken)
+    h.cycles(8)
+    h.dispatch(poll=True)
+    h.e(taken + ':', 'sub r5, r5, #%d' % (256 - d))      # back to the BTST
+    h.cycles(10)
+    h.e('#if defined(CPU68K_IDLE_SKIP) && defined(GWENESIS_MCD)',
+        'mrs r12, apsr',
+        'cmp r6, #0', 'ble ' + no,
+        'ldrh r2, [r5, #2]', 'cmp r2, #3', 'bne ' + no,
+        'ldrh r1, [r5]')
+    if d == 0xF8:                       # BTST #3,d16(An)
+        h.e('bic r3, r1, #7', 'movw r2, #0x0828', 'cmp r3, r2', 'bne ' + no,
+            'and r1, r1, #7', 'add r1, r4, r1, lsl #2', 'ldr r1, [r1, #32]',
+            'ldrsh r3, [r5, #4]', 'add r1, r1, r3')
+    else:                               # BTST #3,(xxx).L
+        h.e('movw r2, #0x0839', 'cmp r1, r2', 'bne ' + no,
+            'ldrh r1, [r5, #4]', 'ldrh r3, [r5, #6]', 'orr r1, r3, r1, lsl #16')
+    h.e('lsl r1, r1, #8', 'ldr r3, =0xC0000500', 'cmp r1, r3', 'bne ' + no,
+        'ldr r1, =m68k + OFF_DAR_ABS', 'cmp r4, r1', 'bne ' + no,
+        'mov r1, #%d' % ((26 if d == 0xF8 else 30) * MUL),   # BTST + the branch
+        'udiv r2, r6, r1', 'mls r6, r2, r1, r6',
+        no + ':', 'msr APSR_nzcvq, r12',
+        '#endif')
+    h.dispatch(check=True)
+    g.assign(h, [0x6000 | (c << 8) | d], 'bcc')
 
 
 def gen_lea(g):
@@ -1376,8 +1443,7 @@ PRELUDE = r'''
 
     .macro DISPATCH_CHECK
     ldrh r0, [r5], #2
-    asr r3, r6, #31
-    bic r0, r0, r3
+    bic r0, r0, r6, asr #31
     JUMP_R0
     .endm
 
@@ -1390,7 +1456,8 @@ PRELUDE = r'''
 #endif
     .endm
 
-/* After a wait for a flag: the check too when there is another CPU. */
+/* After a wait for a flag, or a long instruction (check_end()): the check too
+ * when there is another CPU. */
     .macro DISPATCH_POLL
 #ifdef GWENESIS_MCD
     DISPATCH_CHECK
@@ -1534,6 +1601,12 @@ h_cold:
     mrs r3, apsr
     push {r0-r3, r12, lr}
 #ifdef GWENESIS_MCD
+    /* ... and the instruction being run, for its cycles: a write of the main
+     * CPU that wakes the SUB-CPU does it at the end of the instruction. With an
+     * old opcode here the SUB-CPU woke some 45 cycles early. */
+    .if \read == 0
+    str r12, [r4, #OFF_IR]
+    .endif
     /* the handlers read m68k.pc (poll detection, the VDP status open bus) */
     ldr r0, [r4, #OFF_PCBIAS]
     sub r0, r5, r0
@@ -1590,12 +1663,21 @@ cpu68k_rd32_slow:
     SLOW_CALL cpu68k_read32, 1
     .thumb_func
 cpu68k_wr8_slow:
+    mov r12, r0
+    .thumb_func
+cpu68k_wr8_slow_op:
     SLOW_CALL cpu68k_write8, 0
     .thumb_func
 cpu68k_wr16_slow:
+    mov r12, r0
+    .thumb_func
+cpu68k_wr16_slow_op:
     SLOW_CALL cpu68k_write16, 0
     .thumb_func
 cpu68k_wr32_slow:
+    mov r12, r0
+    .thumb_func
+cpu68k_wr32_slow_op:
     SLOW_CALL cpu68k_write32, 0
     .ltorg
 '''
@@ -1635,6 +1717,18 @@ def gen_fallbacks(g, mdir, outdir):
         for (fn, c), h in sorted(groups.items(), key=lambda kv: kv[1].idx):
             f.write('  {%s, %d},\n' % (fn, c))
         f.write('};\n')
+        # Every opcode's cycles (m68k_main_cycles()), without its 64 KB.
+        pages, pick = [], []
+        for i in range(0, 65536, 16):
+            page = tuple(cyc[i:i + 16])
+            if page not in pages:
+                pages.append(page)
+            pick.append(pages.index(page))
+        assert len(pages) <= 256, '%d pages of cycles' % len(pages)
+        f.write('#ifdef GWENESIS_MCD\nconst unsigned char cpu68k_cyc_page[4096] = {%s};\n'
+                % ','.join(map(str, pick)))
+        f.write('const unsigned char cpu68k_cyc[][16] = {\n%s};\n#endif\n'
+                % ''.join('  {%s},\n' % ','.join(map(str, p)) for p in pages))
     return len(groups)
 
 
@@ -1644,6 +1738,8 @@ HOT = ('h_move', 'h_moveq', 'h_b', 'h_db', 'h_tst', 'h_cmp', 'h_add', 'h_sub',
        'h_lsl', 'h_lsr', 'h_asl', 'h_asr', 'h_ext', 'h_swap', 'h_exg')
 
 
+# (Handler.check_end(): room in ITCM decides it.)
+HOT_CHECK = 12
 COLD_MODES = ('ix', 'pcix', 'pcdi', 'a7')
 
 
@@ -1723,6 +1819,8 @@ def emit(g, outdir):
         for h in g.handlers:
             if is_hot(h) != part:
                 continue
+            h.keep_opcode()
+            h.check_end(part)
             lines += h.text()
             n += 1
             if n % 32 == 0:

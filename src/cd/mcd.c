@@ -239,9 +239,14 @@ void mcd_reset(void) { mcd_power_on(hold_on && cdd.loaded ? -1 : 0); }
 
 /* After any change to m68k/s68k.memory_map: the Thumb-2 core keeps its own
  * copy of which pages are plain memory. */
+#ifdef CPU68K
+static cpu_memory_map maps_was[6];       /* mcd_maps_switched()'s */
+#endif
+
 void mcd_maps_changed(void)
 {
 #ifdef CPU68K
+  memset(maps_was, 0xff, sizeof(maps_was));
   m68ki_cpu_core *prev = m68k_cur;
   m68k_cur = &m68k;  cpu68k_map_update();
   m68k_cur = &s68k;  cpu68k_map_update();
@@ -249,10 +254,70 @@ void mcd_maps_changed(void)
 #endif
 }
 
+/* After a write to the SUB-CPU control or the memory mode: only the pages these
+ * can change, the main CPU's window on the PRG-RAM and the Word-RAM of both, and
+ * only if they have. Fatal Fury Special swaps the Word-RAM's banks 80 times a
+ * frame, and Earthworm Jim writes the mode 1300 times, waiting, without a change:
+ * all the pages of both CPUs were half of the console's time. */
+#ifdef CPU68K
+static inline int maps_moved(cpu_memory_map *now, cpu_memory_map *was)
+{
+  if (now->base == was->base && now->read8 == was->read8 && now->read16 == was->read16 &&
+      now->write8 == was->write8 && now->write16 == was->write16) return 0;
+  *was = *now;
+  return 1;
+}
+#endif
+
+/* The bank a CPU runs from has changed inside its run (the other CPU's turn, from an
+ * access of this one): the core's PC is a host pointer, still in the old bank. The run
+ * ends at the next look at the cycles, and the next one begins in the new bank. */
+#ifdef CPU68K
+static void refetch(m68ki_cpu_core *cpu, unsigned int bank)
+{
+  if (cpu->cycle_end && ((cpu->pc >> 16) & 0xfe) == bank + (cpu == &m68k ? scd.cartridge.boot : 0))
+    cpu->cycle_end = cpu->cycles + 1;
+}
+#endif
+
+void mcd_maps_switched(void)
+{
+#ifdef CPU68K
+  /* the pages of a group change together */
+  static const unsigned char main_from[] = { 0x02, 0x20, 0x22 }, sub_from[] = { 0x08, 0x0c, 0x0e };
+  static const unsigned char sub_to[] = { 0x0c, 0x0e, 0x10 };
+  m68ki_cpu_core *prev = m68k_cur;
+  int moved = 0;
+  for (int i = 0; i < 3; i++)
+  {
+    int from = scd.cartridge.boot + main_from[i];
+    if (maps_moved(&m68k.memory_map[from], &maps_was[i]))
+    {
+      m68k_cur = &m68k;
+      cpu68k_map_page(from); cpu68k_map_page(from + 1);
+      moved |= 1 << i;
+    }
+    if (maps_moved(&s68k.memory_map[sub_from[i]], &maps_was[3 + i]))
+    {
+      m68k_cur = &s68k;
+      for (int k = sub_from[i]; k < sub_to[i]; k++) cpu68k_map_page(k);
+      moved |= 8 << i;
+    }
+  }
+  m68k_cur = prev;
+  if (moved & 1 << 1) refetch(&m68k, 0x20);
+  if (moved & 1 << 4) refetch(&s68k, 0x0c);
+#endif
+}
+
 /* A state has been loaded: a tray that was open when it was saved closes, as
  * the disc is already the new one. */
 void mcd_state_loaded(void)
 {
+  /* not in the state: the idle SUB-CPU may be in a wait that looks at the
+   * PRG-RAM (if it is not, waking it once does no harm); the drive is not busy */
+  s68k_waits = 1;
+  cdd_toc_wait = 0;
   intro = 0;
   hold_frames = cdd.status == CD_TRACK_MOVE ? -1 : 0;   /* saved in the intro */
   hold_was = 0xf0;

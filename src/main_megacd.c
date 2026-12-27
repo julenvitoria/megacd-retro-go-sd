@@ -327,13 +327,37 @@ static void megacd_sound_submit(void)
   snd_head = (uint16_t)h;
 }
 
+static uint32_t frame_t0;                /* when the last frame started, ms */
+static bool frame_drew = true;
+static int drawn_ms16, skipped_ms16;     /* mean time of a drawn frame and of a skipped one, ms / 16 */
+
 /* wait until the next frame fits with two in stock */
 static void megacd_sound_wait(void)
 {
+  int *mean = frame_drew ? &drawn_ms16 : &skipped_ms16;
+  int took = (int)(HAL_GetTick() - frame_t0);
+  *mean += (((took < 100 ? took : 100) * 16) - *mean) / 16;
   if (!snd_paced()) { common_emu_sound_sync(false); return; }
   uint32_t t0 = HAL_GetTick();
   while (snd_stock() > 2 * gwenesis_audio_buffer_lenght && HAL_GetTick() - t0 < 100)
     cpumon_sleep();
+}
+
+/* Would one frame in two be drawn, more or less? With the stock alone they
+ * are then drawn in no order (1, 2, 1, 1, 2 frames apart), and a background
+ * that moves is seen to stumble (Fatal Fury Special): better one in two, all
+ * of them. Not when nearly all of them fit, nor when not even half do. */
+static bool megacd_draw_half(void)
+{
+  static bool half;
+  static uint8_t hold;
+  if (hold) { hold--; return half; }
+  int frame = 16000 / gwenesis_refresh_rate, room = frame - skipped_ms16, cost = drawn_ms16 - skipped_ms16;
+  bool fits = drawn_ms16 <= frame || cost <= 0;
+  bool was = half;
+  half = !fits && room * 100 < cost * (half ? 80 : 72);
+  if (half != was) hold = half ? 60 : 30;
+  return half;
 }
 
 /* Draw this frame? A drawn frame takes up to 1.7 times 1/60 s here: yes with
@@ -342,19 +366,20 @@ static void megacd_sound_wait(void)
  * machine cannot keep up (Batman Returns' car): then one in four. */
 static bool megacd_sound_draw(bool firmware_says)
 {
-  static unsigned skipped, t0, skip_ms16;   /* mean time of a skipped frame, ms / 16 */
-  static bool drew = true;
+  static unsigned skipped, t0, skip_ms16;   /* mean time of a skipped frame, waits and all */
   uint32_t now = HAL_GetTick();
-  if (!drew) skip_ms16 += (int)(((now - t0) * 16) - skip_ms16) / 8;
-  t0 = now;
+  if (!frame_drew) skip_ms16 += (int)(((now - t0) * 16) - skip_ms16) / 8;
+  t0 = frame_t0 = now;
   bool draw;
   if (!snd_paced())
     draw = firmware_says;
-  else
-    draw = snd_stock() >= 2 * gwenesis_audio_buffer_lenght ||
+  else {
+    bool half = megacd_draw_half();
+    draw = (snd_stock() >= 2 * gwenesis_audio_buffer_lenght && !(half && !skipped)) ||
            skipped >= (skip_ms16 > 16000u / gwenesis_refresh_rate + 16 ? 3 : 7);
+  }
   skipped = draw ? 0 : skipped + 1;
-  return drew = draw;
+  return frame_drew = draw;
 }
 
 /* The pause menu shows the frames skipped by the firmware's own pacing: tell it
@@ -547,13 +572,117 @@ static void megacd_repaint(void)
   common_ingame_overlay();
 }
 
+/* The firmware keeps 32 colours with the picture of a saved game, and takes
+ * the dots from 32 on for darkened ones: leave it 32, joining the two that
+ * will be missed the least until there are no more. */
+static __attribute__((noinline)) void megacd_shot_colours(uint8_t *fb)
+{
+  struct { uint8_t c[3]; uint32_t dots; } p[128];
+  uint8_t in[256];                         /* dot -> colour of p */
+  int n = 0;
+  gwenesis_vdp_lut8_clut(clut, 128);
+  memset(in, 0xff, sizeof in);
+  for (int i = 0; i < 320 * 240; i++) {
+    uint8_t v = fb[i];
+    if (in[v] == 0xff) {                   /* a new one: the same colour as another? */
+      unsigned rgb = clut[v & 0x7f];
+      if (v & 0x80) rgb = rgb >> 1 & 0x7f7f7f;                /* a shadow */
+      uint8_t c[3] = { rgb >> 16, rgb >> 8, rgb };
+      int k = 0;
+      while (k < n && memcmp(p[k].c, c, 3)) k++;
+      if (k == 128) k = 127;
+      else if (k == n) { memcpy(p[n].c, c, 3); p[n++].dots = 0; }
+      in[v] = k;
+    }
+    p[in[v]].dots++;
+  }
+  for (int left = n; left > LCD_SCREENSHOT_CLUT_ENTRIES; left--) {
+    float best = 1e30f;
+    int a = 0, b = 0;
+    for (int i = 1; i < n; i++)
+      for (int j = 0; j < i && p[i].dots; j++) {
+        if (!p[j].dots) continue;
+        int d = 0;
+        for (int k = 0; k < 3; k++) d += (p[i].c[k] - p[j].c[k]) * (p[i].c[k] - p[j].c[k]);
+        float x = (float)p[i].dots * p[j].dots / (p[i].dots + p[j].dots) * d;
+        if (x < best) { best = x; a = i; b = j; }
+      }
+    uint32_t w = p[a].dots + p[b].dots;
+    for (int k = 0; k < 3; k++) p[b].c[k] = (p[a].c[k] * p[a].dots + p[b].c[k] * p[b].dots + w / 2) / w;
+    p[b].dots = w;
+    p[a].dots = 0;
+    for (int v = 0; v < 256; v++) if (in[v] == a) in[v] = b;
+  }
+  memset(clut, 0, sizeof clut);
+  for (int k = 0, m = 0; k < n; k++) {     /* (m <= k: in[] is changed in place) */
+    if (!p[k].dots) continue;
+    clut[m] = p[k].c[0] << 16 | p[k].c[1] << 8 | p[k].c[2];
+    for (int v = 0; v < 256; v++) if (in[v] == k) in[v] = m;
+    m++;
+  }
+  for (int i = 0; i < 320 * 240; i++) fb[i] = in[fb[i]];
+}
+
 static void *megacd_screenshot(void)
 {
   lcd_wait_for_vblank();
   lcd_clear_active_buffer();
   megacd_draw_again();
-  megacd_palette();
+  megacd_shot_colours(lcd_get_active_buffer());
+  lcd_set_clut((const uint32_t *)clut, 128);
   return lcd_get_active_buffer();
+}
+
+/* The firmware writes that picture as 8-bit dots and their 32 colours, which
+ * its list of saved games draws from the menu of games, but not from the pause
+ * menu (the screen is 8-bit there: it leaves it black). Both draw one of 16-bit
+ * dots: make it that. The firmware writes it after megacd_save() returns, so
+ * this is once the menu is gone; and at the start of a game, for "save and
+ * quit" and for the pictures of older versions. Only the stack is used: the
+ * game's memory is its own again by then. */
+static bool shot_new;
+
+static __attribute__((noinline)) bool megacd_shot_16bit(const char *path)
+{
+  enum { DOTS = 320 * 240, N = LCD_SCREENSHOT_CLUT_ENTRIES };
+  uint16_t colour[256] = { 0 }, line[320];   /* from 2 * N on: black, as the firmware does */
+  char tmp[300];
+  FILE *f = fopen(path, "rb"), *g = NULL;
+  if (!f) return false;
+  bool ok = !fseek(f, 0, SEEK_END) && ftell(f) == DOTS + 2 * N && !fseek(f, DOTS, SEEK_SET) &&
+            fread(colour, 2, N, f) == N && !fseek(f, 0, SEEK_SET) &&
+            snprintf(tmp, sizeof tmp, "%s~", path) < (int)sizeof tmp && (g = fopen(tmp, "wb"));
+  for (int i = 0; i < N; i++) {              /* the darkened ones, 60% */
+    unsigned c = colour[i];
+    colour[N + i] = (c >> 11) * 60 / 100 << 11 | (c >> 5 & 0x3f) * 60 / 100 << 5 | (c & 0x1f) * 60 / 100;
+  }
+  for (int y = 0; ok && y < 240; y++) {
+    uint8_t *dots = (uint8_t *)line + 320;   /* read into the second half: each is used before it is written over */
+    wdog_refresh();
+    ok = fread(dots, 1, 320, f) == 320;
+    for (int x = 0; ok && x < 320; x++) line[x] = colour[dots[x]];
+    ok = ok && fwrite(line, 2, 320, g) == 320;
+  }
+  fclose(f);
+  if (!g) return false;
+  if (fclose(g)) ok = false;
+  if (ok) ok = rg_storage_rename(tmp, path);
+  if (!ok) remove(tmp);                      /* (the one there was stays) */
+  return ok;
+}
+
+static void megacd_shots(void)
+{
+  mcd_stream_release();                      /* room for two files; the disc's opens again when it is read */
+  audio_clear_buffers();
+  for (int i = 0; i < 4; i++) {
+    char *path = odroid_system_get_path(ODROID_PATH_SCREENSHOT + i, ACTIVE_FILE->path);
+    if (!path) continue;
+    uint32_t t = HAL_GetTick();
+    if (megacd_shot_16bit(path)) printf("MEGACD: picture %d made 16-bit, %lu ms\n", i, (unsigned long)(HAL_GetTick() - t));
+    free(path);
+  }
+  shot_new = false;
 }
 
 static void megacd_sleep_wake_up(void)
@@ -875,6 +1004,7 @@ static bool megacd_save(const char *path)
   FILE *f = fopen(path, "wb");
   bool ok = f && mcd_state_save(f, disc_now, extra, sizeof extra);
   if (f && fclose(f)) ok = false;
+  if (ok) shot_new = true;
   printf("MEGACD: state %s: %s, %lu ms\n", path, ok ? "written" : "NOT WRITTEN", (unsigned long)(HAL_GetTick() - t));
   return ok;
 }
@@ -1258,6 +1388,8 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
   if (load_state) odroid_system_emu_load_state(save_slot);
   megacd_state_notice();
 
+  megacd_shots();
+
   common_emu_enable_dwt_cycles();
   lcd_wait_for_vblank();
   megacd_sound_start();
@@ -1288,6 +1420,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     uint32_t t = HAL_GetTick();
     common_emu_input_loop(&joystick, options, &megacd_repaint);
     megacd_state_notice();
+    if (shot_new) megacd_shots();
     megacd_options_save();
     mcd_hold_frame(megacd_pad(), HAL_GetTick() - t > 100);   /* (the menu goes at a press, not when it is let go) */
     common_emu_input_loop_handle_turbo(&joystick);

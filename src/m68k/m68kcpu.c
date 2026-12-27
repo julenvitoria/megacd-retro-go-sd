@@ -621,12 +621,14 @@ MCD_FAST_CODE void cpu68k_fallback(unsigned int op, unsigned int idx)
 m68ki_cpu_core s68k;
 #ifdef GWENESIS_MCD
 int mcd_refresh_on = 1;
-/* cycles of the main CPU's current instruction (counted after it runs) */
+/* cycles of the main CPU's current instruction (counted after it runs). The
+ * Thumb-2 core keeps the opcode only for the writes that go through a handler
+ * (SLOW_CALL in tools/gen68k.py), the ones that ask for this. */
 #ifdef CPU68K
-/* the Thumb-2 core charges an instruction's cycles in its handler: not known here */
-int m68k_main_cycles(void) { return 0; }
+extern const unsigned char cpu68k_cyc_page[4096], cpu68k_cyc[][16];
+int m68k_main_cycles(void) { return cpu68k_cyc[cpu68k_cyc_page[(m68k.ir >> 4) & 0xfff]][m68k.ir & 15]; }
 #else
-int m68k_main_cycles(void) { return CYC_INSTRUCTION[m68k.ir]; }
+int m68k_main_cycles(void) { return CYC_INSTRUCTION[m68k.ir & 0xffff]; }
 #endif
 #endif
 

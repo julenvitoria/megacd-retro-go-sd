@@ -38,28 +38,63 @@
 
 #include "shared.h"
 
-/* GW_MCD: Word-RAM is kept once in its 2M layout (scd.h). A 2M page is plain
- * memory; a 1M bank seen directly by a CPU goes through handlers. */
+/* GW_MCD: Word-RAM is kept once (scd.h): plain memory for the CPUs in both modes */
 #define WRAM_PAGE(i) (scd.wram[((i) >> 1) & 1] + (((i) & 1) << 16))
 
 static void map_bank_main(int i, int b)
 {
-  m68k.memory_map[i].base    = NULL;
-  m68k.memory_map[i].read8   = b ? bank_ram_1_read8   : bank_ram_0_read8;
-  m68k.memory_map[i].read16  = b ? bank_ram_1_read16  : bank_ram_0_read16;
-  m68k.memory_map[i].write8  = b ? bank_ram_1_write8  : bank_ram_0_write8;
-  m68k.memory_map[i].write16 = b ? bank_ram_1_write16 : bank_ram_0_write16;
-  zbank_memory_map[i].read   = b ? bank_ram_1_read8   : bank_ram_0_read8;
-  zbank_memory_map[i].write  = b ? bank_ram_1_write8  : bank_ram_0_write8;
+  m68k.memory_map[i].base    = scd.wram[b] + ((i & 1) << 16);
+  m68k.memory_map[i].read8   = NULL;
+  m68k.memory_map[i].read16  = NULL;
+  m68k.memory_map[i].write8  = NULL;
+  m68k.memory_map[i].write16 = NULL;
+  zbank_memory_map[i].read   = NULL;
+  zbank_memory_map[i].write  = NULL;
 }
 
 static void map_bank_sub(int i, int b)
 {
-  s68k.memory_map[i].base    = NULL;
-  s68k.memory_map[i].read8   = b ? bank_ram_1_read8   : bank_ram_0_read8;
-  s68k.memory_map[i].read16  = b ? bank_ram_1_read16  : bank_ram_0_read16;
-  s68k.memory_map[i].write8  = b ? bank_ram_1_write8  : bank_ram_0_write8;
-  s68k.memory_map[i].write16 = b ? bank_ram_1_write16 : bank_ram_0_write16;
+  s68k.memory_map[i].base    = scd.wram[b] + ((i & 1) << 16);
+  s68k.memory_map[i].read8   = NULL;
+  s68k.memory_map[i].read16  = NULL;
+  s68k.memory_map[i].write8  = NULL;
+  s68k.memory_map[i].write16 = NULL;
+}
+
+/* The words of p (n of them, a power of 2), from 0 1 2 3... to 0 2 4... 1 3 5..., in place;
+ * or back. By halves, so what is moved is in the cache but for the last few levels. */
+static void __attribute__((noinline)) wram_deal(uint32 *p, unsigned int n, int back)
+{
+  if (n == 4)
+  {
+    uint32 a = p[0], b = p[1];
+    p[0] = (a & 0xffff) | (b << 16);
+    p[1] = (a >> 16) | (b & 0xffff0000);
+    return;
+  }
+  for (int pass = 0; pass < 2; pass++)
+  {
+    if (pass == back)
+    {
+      wram_deal(p, n / 2, back);
+      wram_deal(p + n / 4, n / 2, back);
+    }
+    else
+    {
+      uint32 *a = p + n / 8, *b = p + n / 4;
+      for (unsigned int i = n / 8; i; i--) { uint32 t = *a; *a++ = *b; *b++ = t; }
+    }
+  }
+}
+
+/* The Word-RAM in the order of a mode: word 2k+b of the 2M one is word k of bank b
+ * (Genesis Plus GX word_ram_switch()). A state always has the 2M one. */
+static uint8 wram_1m;
+static void wram_layout(int is_1m)
+{
+  if (wram_1m == is_1m) return;
+  wram_1m = is_1m;
+  wram_deal((uint32 *)scd.wram[0], 0x20000, !is_1m);
 }
 
 /*--------------------------------------------------------------------------*/
@@ -535,6 +570,15 @@ static __attribute__((noinline,section(".xtext.pair"))) void s68k_poll_pair(unsi
 
 static void s68k_poll_detect(unsigned int reg_mask, unsigned int reg)
 {
+  /* GW_MCD: a longer loop that only waits (s68k_wait.c) */
+  unsigned int wait = s68k_wait_found(reg_mask);
+  if (wait)
+  {
+    s68k.cycles = s68k.cycle_end;
+    s68k.stopped = wait;
+    return;
+  }
+
   /* detect SUB-CPU register polling */
   if (s68k.poll.detected & reg_mask)
   {
@@ -844,7 +888,8 @@ INLINE void word_ram_switch(uint8 mode)
 {
   int i;
 
-  /* GW_MCD: Word-RAM stays in its 2M layout (scd.h): nothing to copy */
+  /* GW_MCD: one memory for the two modes (scd.h) */
+  wram_layout((mode & 0x04) != 0);
   if (mode & 0x04)
   {
     /* 2M -> 1M mode: the callers map the banks ($200000-$21FFFF on the
@@ -1890,6 +1935,7 @@ void scd_init(void)
   memset(scd.prg_ram, 0x00, 0x80000);
   memset(scd.wram[0], 0x00, 0x20000);
   memset(scd.wram[1], 0x00, 0x20000);
+  wram_1m = 0;
   memset(scd.bram, 0x00, sizeof(scd.bram));
 }
 
@@ -2054,7 +2100,12 @@ void scd_update(unsigned int cycles)
 
     /* CDD processing at 75Hz (one clock = 12500000/75 = 500000/3 CPU clocks) */
     cdd.cycles += (s68k_run_cycles * 3);
-    if (cdd.cycles >= (500000 * SCD_MUL)) /* GW_MCD */
+    if (cdd.cycles >= (500000 * SCD_MUL) && cdd_toc_wait) /* GW_MCD: the drive is busy (cdd.c) */
+    {
+      cdd.cycles -= (500000 * SCD_MUL);
+      cdd_toc_wait--;
+    }
+    else if (cdd.cycles >= (500000 * SCD_MUL)) /* GW_MCD */
     {
       /* reload CDD cycle counter */
       cdd.cycles -= (500000 * SCD_MUL);
@@ -2166,8 +2217,13 @@ int scd_context_save(uint8 *state)
   save_param(scd.prg_ram, 0x80000);
 
   /* Word-RAM (GW_MCD: always in its 2M layout) */
-  save_param(scd.wram[0], 0x20000);
-  save_param(scd.wram[1], 0x20000);
+  {
+    int was = wram_1m;
+    wram_layout(0);
+    save_param(scd.wram[0], 0x20000);
+    save_param(scd.wram[1], 0x20000);
+    wram_layout(was);
+  }
 
   /* H-INT default vector */
   tmp16 = HINT_VEC(0x72);
@@ -2240,6 +2296,8 @@ int scd_context_load(uint8 *state, char *version)
     /* 1M Mode (GW_MCD: Word-RAM always in its 2M layout) */
     load_param(scd.wram[0], 0x20000);
     load_param(scd.wram[1], 0x20000);
+    wram_1m = 0;
+    wram_layout(1);
 
     if (scd.regs[0x03>>1].byte.l & 0x01)
     {
@@ -2319,6 +2377,7 @@ int scd_context_load(uint8 *state, char *version)
     /* 2M mode (GW_MCD: Word-RAM always in its 2M layout) */
     load_param(scd.wram[0], 0x20000);
     load_param(scd.wram[1], 0x20000);
+    wram_1m = 0;
 
     /* check RET bit */
     if (scd.regs[0x03>>1].byte.l & 0x01)
@@ -2416,7 +2475,7 @@ static void scd_write_byte(unsigned int address, unsigned int data)
 {
   scd_write_byte_(address, data);
 #ifdef CPU68K
-  if ((address & 0x1fe) == 0x02) mcd_maps_changed();
+  if ((address & 0x1fe) == 0x02) mcd_maps_switched();
 #endif
 }
 
@@ -2424,6 +2483,6 @@ static void scd_write_word(unsigned int address, unsigned int data)
 {
   scd_write_word_(address, data);
 #ifdef CPU68K
-  if ((address & 0x1fe) == 0x02) mcd_maps_changed();
+  if ((address & 0x1fe) == 0x02) mcd_maps_switched();
 #endif
 }

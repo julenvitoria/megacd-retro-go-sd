@@ -184,5 +184,8 @@ void error(char *fmt, ...);
 
 void mcd_bram_format(unsigned char *at, int size);   /* mcd.c: the last 64 bytes of a backup RAM */
 void mcd_maps_changed(void);   /* mcd.c: the Thumb-2 core's page maps */
+unsigned int s68k_wait_found(unsigned int reg_mask);   /* s68k_wait.c */
+extern int s68k_waits;
+void mcd_maps_switched(void);  /* (only the pages that the memory mode changes) */
 
 #endif /* _SHARED_H_ */

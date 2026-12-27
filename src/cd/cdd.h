@@ -128,6 +128,7 @@ typedef struct
 
 /* Function prototypes */
 extern void cdd_init(int samplerate);
+extern int cdd_toc_wait;
 extern void cdd_reset(void);
 extern int cdd_context_save(uint8 *state);
 extern int cdd_context_load(uint8 *state, char *version);

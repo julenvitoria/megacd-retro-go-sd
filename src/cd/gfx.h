@@ -63,16 +63,6 @@ extern void word_ram_0_dma_w(unsigned int length);
 extern void word_ram_1_dma_w(unsigned int length);
 extern void word_ram_2M_dma_w(unsigned int length);
 
-/* GW_MCD: 1M mode, the bank a CPU sees directly */
-extern unsigned int bank_ram_0_read8(unsigned int address);
-extern unsigned int bank_ram_1_read8(unsigned int address);
-extern unsigned int bank_ram_0_read16(unsigned int address);
-extern unsigned int bank_ram_1_read16(unsigned int address);
-extern void bank_ram_0_write8(unsigned int address, unsigned int data);
-extern void bank_ram_1_write8(unsigned int address, unsigned int data);
-extern void bank_ram_0_write16(unsigned int address, unsigned int data);
-extern void bank_ram_1_write16(unsigned int address, unsigned int data);
-
 /***************************************************************/
 /*          WORD-RAM 0 & 1 CPU interfaces (1M mode)            */
 /***************************************************************/

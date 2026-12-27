@@ -17,7 +17,7 @@
 #include <stdint.h>
 #include "cpu68k.h"
 #ifdef GWENESIS_MCD
-#include "shared.h"          /* Word RAM, for run_handler_code() */
+#include "shared.h"          /* the Mega-CD's */
 #endif
 
 
@@ -52,7 +52,7 @@ void cpu68k_set_page(int bank, const unsigned char *base, int rd, int wr) {
     maps[0][bank] = rd ? e : 0;
     maps[1][bank] = wr ? e : 0;
 #ifdef GWENESIS_MCD
-    maps[2][bank] = base ? e : 0;        /* 0: no memory to fetch from (run_handler_code) */
+    maps[2][bank] = base ? e : 0;        /* 0: no memory to fetch from (cpu68k_run) */
 #else
     maps[2][bank] = e;
 #endif
@@ -61,11 +61,13 @@ void cpu68k_set_page(int bank, const unsigned char *base, int rd, int wr) {
 /* Generic rule: a bank without handlers is plain memory. A host whose
  * handlers are plain memory too (Gwenesis' ROM and RAM) sets its pages with
  * cpu68k_set_page() after calling this. */
+void cpu68k_map_page(int bank) {
+    const cpu_memory_map *m = &m68ki_cpu.memory_map[bank];
+    cpu68k_set_page(bank, m->base, !m->read8 && !m->read16, !m->write8 && !m->write16);
+}
+
 void cpu68k_map_update(void) {
-    for (int i = 0; i < 256; i++) {
-        const cpu_memory_map *m = &m68ki_cpu.memory_map[i];
-        cpu68k_set_page(i, m->base, !m->read8 && !m->read16, !m->write8 && !m->write16);
-    }
+    for (int i = 0; i < 256; i++) cpu68k_map_page(i);
 }
 
 /* For the current CPU (m68k). The jump table is shared and built once; the
@@ -147,22 +149,12 @@ void cpu68k_write32(unsigned a, unsigned v) {
 }
 
 #ifdef GWENESIS_MCD
-/* ---- code in a page of handlers ----
- * A 1M-mode Word-RAM bank has no host memory of its own layout (scd.h: the
- * RAM is kept once, as 2M), so the assembly, whose PC is a host pointer,
- * cannot run code there (Final Fight CD calls its loading screens from it).
- * A few whole instructions are copied to a buffer, which stands in for the
- * page while the assembly runs them: they end in a 0000 with the cycles
- * spent, so it comes back after the last one, or after a branch or a jump. */
-#define HC_WORDS  16                     /* a block ends at the first instruction past these */
-#define HC_MAX    (HC_WORDS + 5)         /* (with the 0000) */
-#define HC_BLOCKS 16
-#define HC_SUB    4                      /* the SUB-CPU's own: it can run inside a slow access of the main one */
-typedef struct { uint32 pc; uint16 n, w[HC_MAX]; } hc_block_t;
-/* After a jump the assembly reads the next opcode, and only then looks at the
+/* ---- one instruction, from a buffer ----
+ * After a jump the assembly reads the next opcode, and only then looks at the
  * cycles: from here that is up to 64 KB before or after. .bss.hcbuf is where
- * all of it is RAM (ld/megacd_core.ld). [HC_BLOCKS]: run_irq_delay()'s. */
-static hc_block_t hc_blocks[HC_BLOCKS + 1 + HC_SUB] __attribute__((section(".bss.hcbuf")));
+ * all of it is RAM (ld/megacd_core.ld). One for each CPU: the SUB-CPU can run
+ * inside a slow access of the main one. */
+static uint16 one_buf[2][6] __attribute__((section(".bss.hcbuf")));
 const uint16 cpu68k_nofetch[2];          /* where the assembly's PC waits for this */
 
 /* words of an effective address' extension */
@@ -199,44 +191,19 @@ static inline __attribute__((always_inline)) unsigned op_words(unsigned op) {
     }
 }
 
-/* Copies the block at pc, up to the first instruction past max words; returns
- * its words. src: the bank's words, every other one of the 2M layout, or NULL
- * to go through the handlers. */
-static __attribute__((noinline,section(".xtext.hc"))) unsigned hc_copy(uint16 *d, unsigned pc, const uint16 *src, unsigned max) {
-    unsigned n = 0;
-    while (n < max) {
-        unsigned op = src ? src[2 * n] : cpu68k_read16(pc + 2 * n), k = op_words(op);
-        if (!op && n) break;                     /* (a 0000 ends the block: alone in the next) */
-        d[n++] = op;
-        while (--k) { d[n] = src ? src[2 * n] : cpu68k_read16(pc + 2 * n); n++; }
-        if (!op) break;
-    }
-    d[n] = 0;
-    return n;
-}
-
-static void run_handler_code(void) {
+/* Runs the instruction at the PC, alone: the buffer stands in for its page, and
+ * ends in a 0000 with the cycles spent. */
+static __attribute__((noinline,section(".xtext.hc"))) void run_one(void) {
     unsigned pc = REG_PC & 0xffffff, bank = pc >> 16;
-    uintptr_t (*maps)[256] = m68ki_cpu.asm_maps;
-    unsigned int (*rd)(unsigned int) = m68ki_cpu.memory_map[bank].read16;
-    unsigned k = (pc >> 1) ^ (pc >> 5);
-    hc_block_t *h = &hc_blocks[m68k_cur == &m68k ? k % HC_BLOCKS : HC_BLOCKS + 1 + k % HC_SUB];
-    const uint16 *src = NULL;
-    unsigned i = 0;
-    if ((rd == bank_ram_0_read16 || rd == bank_ram_1_read16) && (pc & 0xffff) < 0x10000 - 2 * HC_MAX) {
-        src = (const uint16 *)WRAM_P(WRAM_1M(rd == bank_ram_1_read16, pc & 0x1fffe));
-        /* copied before, and still the same words? */
-        if (h->pc == pc) while (i < h->n && h->w[i] == src[2 * i]) i++;
-    }
-    if (!i || i != h->n) {
-        h->pc = pc;
-        h->n = hc_copy(h->w, pc, src, HC_WORDS);
-    }
-    uintptr_t e = (uintptr_t)h->w - pc;
-    maps[2][bank] = e;
-    m68ki_cpu.cycle_end = m68ki_cpu.cycles + 1;  /* spent by the first instruction */
+    uintptr_t (*maps)[256] = m68ki_cpu.asm_maps, map = maps[2][bank], e;
+    unsigned n = 0, k = op_words(cpu68k_read16(pc));
+    uint16 *w = one_buf[m68k_cur != &m68k];
+    while (n < k) { w[n] = cpu68k_read16(pc + 2 * n); n++; }
+    w[n] = 0;
+    maps[2][bank] = e = (uintptr_t)w - pc;
+    m68ki_cpu.cycle_end = m68ki_cpu.cycles + 1;
     cpu68k_exec();
-    if (maps[2][bank] == e) maps[2][bank] = 0;
+    if (maps[2][bank] == e) maps[2][bank] = map;
 }
 
 /* An interrupt that the program itself has just let in (m68k_set_irq_delay())
@@ -244,15 +211,8 @@ static void run_handler_code(void) {
  * Street Counting Cafe). The assembly has left after the write to the VDP: the
  * next instruction runs here, alone, from a buffer as above. */
 static __attribute__((noinline,section(".xtext.hc"))) void run_irq_delay(void) {
-    unsigned pc = REG_PC & 0xffffff, bank = pc >> 16;
-    uintptr_t (*maps)[256] = m68ki_cpu.asm_maps, map = maps[2][bank], e;
-    uint16 *w = hc_blocks[HC_BLOCKS].w;
-    hc_copy(w, pc, NULL, 1);
-    maps[2][bank] = e = (uintptr_t)w - pc;
-    m68ki_cpu.cycle_end = m68ki_cpu.cycles + 1;
     CPU_INT_LEVEL = 0;                       /* (not inside it, if it is a RTE or a MOVE to SR) */
-    cpu68k_exec();
-    if (maps[2][bank] == e) maps[2][bank] = map;
+    run_one();
     CPU_INT_LEVEL = m68ki_cpu.irq_latency;
     m68ki_cpu.irq_latency = 0;
     m68ki_check_interrupts();
@@ -323,10 +283,12 @@ void cpu68k_run(unsigned int cycles) {
         unsigned int before = m68ki_cpu.cycles;
 #endif
 #ifdef GWENESIS_MCD
-        if (!((uintptr_t (*)[256])m68ki_cpu.asm_maps)[2][(REG_PC >> 16) & 0xff]) run_handler_code();
-        else
-#endif
+        /* code in a page of handlers, with no memory to fetch from? (none of the games) */
+        if (!((uintptr_t (*)[256])m68ki_cpu.asm_maps)[2][(REG_PC >> 16) & 0xff]) run_one();
+        else cpu68k_exec();
+#else
         cpu68k_exec();
+#endif
 #ifdef GWENESIS_MCD
         if (m68ki_cpu.irq_latency) run_irq_delay();
 #endif

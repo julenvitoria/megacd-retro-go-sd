@@ -387,6 +387,9 @@ static void mcd_main_write8_(unsigned int address, unsigned int data)
               {
                 /* SUB-CPU is running (/HALT input is released) */
                 s68k_clear_halt();
+
+                /* GW_MCD: the main CPU may have changed the PRG-RAM that an idle SUB-CPU was looking at */
+                if (s68k_waits && (halted & 0x02)) { s68k.stopped &= 0x07; s68k_waits = 0; }
               }
 
               /* update BUSREQ and RESET bits */
@@ -657,6 +660,9 @@ static void mcd_main_write16_(unsigned int address, unsigned int data)
               {
                 /* SUB-CPU is running (/HALT input is released) */
                 s68k_clear_halt();
+
+                /* GW_MCD: the main CPU may have changed the PRG-RAM that an idle SUB-CPU was looking at */
+                if (s68k_waits && (halted & 0x02)) { s68k.stopped &= 0x07; s68k_waits = 0; }
               }
 
               /* update BUSREQ and RESET bits */
@@ -912,7 +918,7 @@ void mcd_main_write8(unsigned int address, unsigned int data)
 {
   mcd_main_write8_(address, data);
 #ifdef CPU68K
-  if ((address & 0x3c) == 0x00) mcd_maps_changed();
+  if ((address & 0x3c) == 0x00) mcd_maps_switched();
 #endif
 }
 
@@ -920,6 +926,6 @@ void mcd_main_write16(unsigned int address, unsigned int data)
 {
   mcd_main_write16_(address, data);
 #ifdef CPU68K
-  if ((address & 0x3c) == 0x00) mcd_maps_changed();
+  if ((address & 0x3c) == 0x00) mcd_maps_switched();
 #endif
 }

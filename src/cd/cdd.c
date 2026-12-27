@@ -216,8 +216,12 @@ static int cdd_at_rest(void)
   return !cdd.loaded ? NO_DISC : mcd_held() ? CD_TRACK_MOVE : CD_TOC;
 }
 
+int cdd_toc_wait;     /* interrupts that the drive does not answer yet */
+
 void cdd_reset(void)
 {
+  cdd_toc_wait = 0;
+
   /* reset drive access latency */
   cdd.latency = 0;
 
@@ -2232,6 +2236,18 @@ void cdd_process(void)
         case 0x05:  /* Track Start Time (MM:SS:FF) */
         {
           int track = scd.regs[0x46>>1].byte.h * 10 + scd.regs[0x46>>1].byte.l;
+
+          /* GW_MCD: the CDX's BIOS (2.21) starts its CD driver twice, always the same time apart, and with 28 or 29    */
+          /* tracks on the disc the second start came just as the TOC had been read, one track an interrupt: the loader */
+          /* never answered, and the BIOS reset itself for good (Earthworm Jim). Around that number, reading the TOC    */
+          /* takes 8 interrupts more, a tenth of a second: as with 33 to 39 tracks. Only with that BIOS:  */
+          /* the X'Eye's leaves the cursor of its CD player in another place when the TOC takes longer. */
+          if ((track == 2) && (cdd.toc.last >= 25) && (cdd.toc.last <= 31) && (cdd.status != CD_PLAY) &&
+              (READ_BYTE(scd.bootrom, 0x122) == 'X'))   /* "CDX BOOT ROM" */
+          {
+            cdd_toc_wait = 8;
+          }
+
 
           if ((track > 0) && (track <= cdd.toc.last))
           {

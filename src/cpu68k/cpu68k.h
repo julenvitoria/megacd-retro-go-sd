@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 void cpu68k_init(void);            /* after m68k_init(); builds the jump table */
+void cpu68k_map_page(int bank);           /* after a change to one entry of it */
 void cpu68k_map_update(void);      /* after any change to m68k.memory_map */
 /* One bank: base as in memory_map; rd/wr = plain memory for reads/writes
  * (handlers that only read or write base count as plain). */

@@ -76,7 +76,7 @@ SECTIONS
     *gw_core_entry.o(.text* .rodata*)
     /* big, and run on every slice or register write: no room in ITCM, but
        a cache miss here costs much less than one in external flash */
-    *cpu68k.o(.text.cpu68k_run .text.cpu68k_init .text.cpu68k_map_update .text.cpu68k_set_page)
+    *cpu68k.o(.text.cpu68k_run .text.m68ki_check_interrupts .text.cpu68k_init .text.cpu68k_map_update .text.cpu68k_set_page)
     *(.text.scd_write_word_)
     *(.glue_7) *(.glue_7t)
     . = ALIGN(4);

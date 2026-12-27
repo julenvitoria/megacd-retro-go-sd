@@ -72,10 +72,11 @@ typedef struct
    * where it fits (mcd_init): */
   uint8 *bootrom;             /* 128K internal BOOT ROM (read-only: may be in flash) */
   uint8 *prg_ram;             /* 512K PRG-RAM */
-  uint8 *wram[2];             /* 256K Word RAM, kept once in its 2M layout: [0] = $00000-$1FFFF,
-                                 [1] = $20000-$3FFFF, which follows it (mcd.h). In 1M mode
-                                 bank b is every other word of it (WRAM_1M): no copy on a mode
-                                 switch, and no second 256K as Genesis Plus GX has. */
+  uint8 *wram[2];             /* 256K Word RAM, kept once: [0] = $00000-$1FFFF, [1] = $20000-$3FFFF,
+                                 which follows it (mcd.h). In 2M mode as the CPUs see it; in 1M
+                                 mode [b] is bank b. A mode switch puts it in order in place
+                                 (wram_layout(), scd.c): there is no second 256K as Genesis Plus
+                                 GX has, and the games switch a few times, not every frame. */
   uint8 bram[0x2000];         /* 8K Backup RAM */
   reg16_t regs[0x100];        /* 256 x 16-bit ASIC registers */
   uint32 cycles;              /* CD Master clock counter */
@@ -99,9 +100,8 @@ extern cd_hw_t *scd_hw;
 #define WRAM_WB(o,v)  WRITE_BYTE(scd.wram[((o) >> 17) & 1], (o) & 0x1ffff, v)
 #define WRAM_RW(o)    (*(uint16 *)WRAM_P(o))
 #define WRAM_WW(o,v)  (*(uint16 *)WRAM_P(o) = (v))
-/* 1M mode: byte offset o (0-$1FFFF) of bank b -> its 2M offset (word 2k+b of the 2M layout
- * is word k of bank b: Genesis Plus GX word_ram_switch()) */
-#define WRAM_1M(b,o)  ((((o) & 0x1fffe) << 1) | ((b) << 1) | ((o) & 1))
+/* 1M mode: byte offset o (0-$1FFFF) of bank b */
+#define WRAM_1M(b,o)  (((b) << 17) | (o))
 
 /* GW_MCD: the H-INT vector ($70-$73) that the gate array substitutes for the BIOS's.
  * Genesis Plus GX writes it into the BIOS image; here the BIOS may sit in flash,
