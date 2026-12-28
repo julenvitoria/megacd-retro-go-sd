@@ -14,6 +14,7 @@
 #include <math.h>
 #include "shared.h"
 #include "mcd.h"
+#include "z80inst.h"
 #include "gwenesis_bus.h"
 #include "gwenesis_io.h"
 #include "chd/chd_file.h"
@@ -184,6 +185,7 @@ void mcd_hold_frame(unsigned char pad, int menu)
   hold_was = now;
   if (hold_frames < 0 && pressed)
   {
+    Z80_IDLE_FLUSH();
     reset_emulation();
     mcd_power_on(1);
   }

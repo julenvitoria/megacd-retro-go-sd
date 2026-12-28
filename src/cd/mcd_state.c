@@ -12,6 +12,7 @@
  * Any change to what is written needs another MCD_STATE_VERSION. */
 #include "shared.h"
 #include "mcd.h"
+#include "z80inst.h"
 #include <stddef.h>
 
 /* (Gwenesis' headers and shared.h define the same types) */
@@ -100,6 +101,7 @@ int mcd_state_save(FILE *f, unsigned int disc, int *extra, unsigned int extra_si
   state_header_t h = { { 'M', 'C', 'D', 'S' }, MCD_STATE_VERSION, 0, disc, { 0 } };
   uint32 end = MCD_STATE_END;
   s68k_hold_settle();
+  Z80_IDLE_FLUSH();   /* before the Z80's RAM goes by, not after it */
   sf = f;
   state_bad = 0;
   state_bios(h.bios);
@@ -152,6 +154,7 @@ int mcd_state_load(FILE *f, int *extra, unsigned int extra_size)
 {
   uint32 end = 0;
   s68k_hold_drop();
+  Z80_IDLE_FLUSH();   /* before the Z80's RAM goes by, not after it */
   sf = f;
   state_bad = 0;
   fseek(f, sizeof(state_header_t), SEEK_SET);

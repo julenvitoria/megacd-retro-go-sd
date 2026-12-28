@@ -1039,6 +1039,7 @@ static bool megacd_load(const char *path)
     hint_counter = extra[0];
     skip_first_vint = extra[1];
   } else if (ok) {                             /* half of it is in: from the start */
+    Z80_IDLE_FLUSH();
     reset_emulation();
     mcd_reset();
   }
@@ -1050,6 +1051,7 @@ static bool megacd_submenu_reset(odroid_dialog_choice_t *option, odroid_dialog_e
 {
   if (event == ODROID_DIALOG_ENTER) {
     mcd_hold_intro(intro_loop);                /* (changed in this same menu) */
+    Z80_IDLE_FLUSH();
     reset_emulation();
     mcd_reset();
   }
@@ -1374,6 +1376,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
   }
   megacd_bram_load();
   megacd_options_load();
+  Z80_IDLE_FLUSH();
   reset_emulation();
   mcd_reset();
   hint_counter = 0xff;
