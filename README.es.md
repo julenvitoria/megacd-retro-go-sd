@@ -198,7 +198,7 @@ rama `cpu68k` (copia `src/cpu68k` con `src/cpu68k/sync_from_megacd.sh`).
   tests no se incluyen; `make -C test68k data SST=...` los convierte).
 - El SDK (`sdk/`) viene de retro-go-sd-templates de sylverb.
 
-Gracias a paliguy por probar el núcleo.
+Gracias a pakiguy por probar el núcleo.
 
 ## Licencia
 

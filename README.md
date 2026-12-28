@@ -191,7 +191,7 @@ branch `cpu68k` (it copies `src/cpu68k` with `src/cpu68k/sync_from_megacd.sh`).
   not included; `make -C test68k data SST=...` converts it).
 - The SDK (`sdk/`) comes from sylverb's retro-go-sd-templates.
 
-Thanks to paliguy for testing the core.
+Thanks to pakiguy for testing the core.
 
 ## License
 
