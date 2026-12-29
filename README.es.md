@@ -45,6 +45,11 @@ de las BIOS principales de su región (modelo 1, modelo 2, CDX y Multi-Mega), y 
 Fight» entero con cinco, sin un cuelgue; con las demás, dos o tres juegos durante dos
 minutos. Las tres en negrita están probadas además en la consola.
 
+También funciona la [Sega CD E-BIOS](https://github.com/Electroanalog/SegaCD_E-BIOS) de
+Electroanalog (v1.27 y v2.27), probada solo en emulador. El núcleo avisa de que no conoce
+esa BIOS: pulsa A. Con ella los juegos europeos van a 60 Hz: para ellos es mejor una
+BIOS europea.
+
 **Si algo falla al cambiar de BIOS:**
 
 | Qué pasa | Por qué | Qué hacer |

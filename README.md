@@ -44,6 +44,10 @@ the main BIOS of their region (model 1, model 2, CDX and Multi-Mega), and "Final
 whole with five, without a hang; with the others, two or three games for two minutes. The
 three in bold have been tried on the console as well.
 
+Electroanalog's [Sega CD E-BIOS](https://github.com/Electroanalog/SegaCD_E-BIOS) (v1.27
+and v2.27) also works, tested on an emulator only. The core says it is an unknown BIOS:
+press A. European games run at 60 Hz with it: for them, a European BIOS is better.
+
 **If something goes wrong after changing the BIOS:**
 
 | What happens | Why | What to do |
