@@ -38,6 +38,11 @@ El núcleo usa la BIOS de la región de cada disco. Estas son las que antes arra
 | `bios_CD_E.bin` (Europa) | Multi-Mega 2.21 | `aacb851e` |
 | `bios_CD_J.bin` (Japón) | Modelo 2 2.00 | `dd6cc972` |
 
+También funciona la [Sega CD E-BIOS](docs/bios.es.md#sega-cd-e-bios), con sus propias
+opciones en el menú: un solo archivo, como `bios_CD_U.bin`, vale para los discos de las tres
+regiones. Si además hay un `bios_CD_E.bin` o un `bios_CD_J.bin`, los discos de esa región
+usan ese.
+
 También funcionan muchas otras, y a los juegos les da igual cuál. La página
 [Game Prep](https://julenvitoria.github.io/game-prep-retro-go-sd/#mcdbios) dice cuáles son
 las tuyas y te las guarda con su nombre. La lista entera, las que no sirven y qué hacer si

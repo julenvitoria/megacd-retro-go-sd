@@ -38,6 +38,10 @@ The core uses the BIOS of each disc's region. These are the ones that start soon
 | `bios_CD_E.bin` (Europe) | Multi-Mega 2.21 | `aacb851e` |
 | `bios_CD_J.bin` (Japan) | Model 2 2.00 | `dd6cc972` |
 
+The [Sega CD E-BIOS](docs/bios.md#sega-cd-e-bios) works too, with its own options in the
+menu: one file, as `bios_CD_U.bin`, plays the discs of the three regions. If there is also a
+`bios_CD_E.bin` or a `bios_CD_J.bin`, the discs of that region use that one.
+
 Many others work too, and the games do not mind which one. The
 [Game Prep](https://julenvitoria.github.io/game-prep-retro-go-sd/#mcdbios) page says which
 ones yours are and saves them with their name. The whole list, the ones of no use and what
