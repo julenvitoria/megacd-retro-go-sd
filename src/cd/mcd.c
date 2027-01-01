@@ -171,13 +171,21 @@ int mcd_load_cd(const char *path)
  * before the game. No game starts in less than six. */
 #define HOLD_END 306
 /* The E-BIOS have their options in the CD player, and A, B or C open it from the intro:
- * with one of them, any button but START does that, with one press of A. */
-#define PLAYER_AT 240
+ * with one of them, any button but START does that, with A. When they attend to it depends
+ * on their options and on the disc: with DISC ID on, A does nothing while the disc's title
+ * is there, and START before the disc is read can stop them for some seconds. So it is
+ * pressed twice a second, from the fourth one, until they leave the intro: they turn the
+ * picture off, a quarter of a second after the press. */
+#define EBIOS_AT 240
+#define EBIOS_EVERY 30
+#define EBIOS_END 1200
 static unsigned char hold_on, hold_was;
 static int hold_frames;   /* 0: no; -1: until a button; since that button */
 static int hold_player;   /* that button was not START, and the BIOS has a menu of its own (mcd_bios_memory) */
+static int hold_shown;    /* the intro's picture is there (the E-BIOS') */
 static int own_memory, in_bios;      /* mcd_bios_memory() */
 static void mcd_power_on(int hold);
+extern unsigned char gwenesis_vdp_regs[0x20];
 
 int mcd_held(void) { return hold_frames < 0; }
 
@@ -195,13 +203,20 @@ void mcd_hold_frame(unsigned char pad, int menu)
     reset_emulation();
     mcd_power_on(1);
   }
-  else if (hold_frames > 0 && ++hold_frames > HOLD_END) hold_frames = 0;
+  else if (hold_frames > 0)
+  {
+    int shown = gwenesis_vdp_regs[1] & 0x40;
+    if (++hold_frames > (own_memory ? EBIOS_END : HOLD_END)) hold_frames = 0;
+    if (own_memory && ((hold_shown && !shown) || !in_bios)) hold_frames = 0;
+    hold_shown = shown;
+  }
 }
 
 unsigned char mcd_hold_pad(unsigned char pad)
 {
   if (!hold_frames) return pad;
-  if (hold_player) return (unsigned)(hold_frames - PLAYER_AT) < 6 ? 0xbf : 0xff;
+  if (own_memory)
+    return hold_frames >= EBIOS_AT && (hold_frames - EBIOS_AT) % EBIOS_EVERY < 6 ? (hold_player ? 0xbf : 0x7f) : 0xff;
   return (unsigned)(hold_frames % 120 - 60) < 6 ? 0x7f : 0xff;
 }
 
@@ -265,6 +280,7 @@ static void mcd_power_on(int hold)
 {
   hold_frames = hold;
   hold_was = 0xf0;
+  hold_shown = 0;
   /* The pads' control registers, by which a BIOS knows the power from the RESET
    * button: at the button, the ones of the first Mega-CDs open the tray. */
   for (int i = 4; i < 7; i++) gwenesis_io_set_reg(i, 0);
