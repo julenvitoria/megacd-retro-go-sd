@@ -252,6 +252,30 @@ static char *m7_getenv(const char *name)
 #define getenv m7_getenv
 #define mkdir(p, m) 0
 #endif
+/* MCD_SAVES=DIR: the backup RAM in DIR/game.sram, and with MCD_EBIOS the E-BIOS' own one in
+ * DIR/ebios.sram until the game starts (main_megacd.c, megacd_bram_turn) */
+static void bram_file(int bios, const char *mode, int fr)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s.sram", getenv("MCD_SAVES"), bios ? "ebios" : "game");
+    FILE *f = fopen(path, mode);
+    int w = mode[0] == 'w';
+    if (!w) memset(mcd_bram(), 0, 0x2000);
+    if (f) { if (w) fwrite(mcd_bram(), 1, 0x2000, f); else fread(mcd_bram(), 1, 0x2000, f); fclose(f); }
+    if (!w) mcd_bram_check();
+    mcd_bram_written = mcd_bram_drive = 0;
+    fprintf(stderr, "SAVES f%d %s %s%s\n", fr, w ? "to" : "from", path, f ? "" : ": not there");
+}
+
+static void bram_turn(int fr)
+{
+    static int now = -1;
+    int bios = mcd_in_bios() != 0;
+    if (now >= 0 && (mcd_bram_written == 1 || now != bios) && mcd_bram_written) bram_file(now, "wb", fr);
+    if (mcd_bram_written > 1) mcd_bram_written--;
+    if (now != bios) bram_file(now = bios, "rb", fr);
+}
+
 int main(int argc, char **argv) {
 #ifdef MCD_M7
     {   int k = 0;
@@ -330,7 +354,7 @@ int main(int argc, char **argv) {
         }
     }
     reset_emulation();
-    if (mcd) { mcd_hold_intro(getenv("MCD_INTRO") != NULL); mcd_reset(); }   /* MCD_INTRO: the BIOS' until a button */
+    if (mcd) { mcd_bios_memory(getenv("MCD_EBIOS") != NULL); mcd_hold_intro(getenv("MCD_INTRO") != NULL); mcd_reset(); }   /* MCD_INTRO: the BIOS' until a button */
 #ifndef MCD_M7
     if (getenv("MCD_DUMP_YM")) {
         /* the YM2612 tables for the console build (src/ym2612_tables.h) */
@@ -396,6 +420,7 @@ int main(int argc, char **argv) {
         if (mcd && getenv("MCD_BOOT")) {   /* the frame when the game starts, and MCD_BOOT more */
             if (!booted && (m68k_get_reg(M68K_REG_PC) & 0xffffff) >= 0x20000) { booted = 1; printf("BOOT %d\n", fr); if (atoi(getenv("MCD_BOOT"))) frames = fr + atoi(getenv("MCD_BOOT")); }
         }
+        if (mcd && getenv("MCD_SAVES")) bram_turn(fr);
         run_frame();
         if (mcd) cd_cart_frame();
         unsigned len = lines_per_frame * VDP_CYCLES_PER_LINE / AUDIO_FREQ_DIVISOR;

@@ -41,6 +41,12 @@ Electroanalog (v1.27 y v2.27), probada solo en emulador. El núcleo avisa de que
 esa BIOS: pulsa A. Con ella los juegos europeos van a 60 Hz: para ellos es mejor una
 BIOS europea.
 
+Sus opciones (AUTORUN, STARTUP SCREEN, DISC ID) se eligen una vez para todos los juegos.
+Están en su reproductor de CD, en OPTION: pulsa A, B o C en la intro, también con
+**Intro BIOS** en bucle, donde GAME arranca el juego. Se guardan en
+`/data/megacd/ebios1.sram` (v1.27) y `ebios2.sram` (v2.27), aparte de las partidas de los
+juegos, así que su pantalla DATA STORAGE no las cuenta.
+
 ## Si algo falla al cambiar de BIOS
 
 | Qué pasa | Por qué | Qué hacer |

@@ -766,7 +766,16 @@ static bool megacd_submenu_disc(odroid_dialog_choice_t *option, odroid_dialog_ev
 #define BRAM_SIZE 0x2000
 static bool bram_loaded;
 
-static bool bram_path(char *out, size_t size, const char *ext)
+/* The E-BIOS (modified BIOS) keep their options in the backup RAM too, and here each game
+ * has its own: they had to be chosen again in every game. So, while one of them is on and
+ * until the disc's program starts, the memory is another one, the same for all the games.
+ * Nothing is ever copied from one to the other. One for 1.27 and one for 2.27: each starts
+ * with its own model's opening. */
+#define EBIOS_FILE "/data/megacd/ebios%c.sram%s"
+static bool bram_bios;                         /* that one is in now */
+static char ebios_model;                       /* '1' or '2', as its version */
+
+static bool game_path(char *out, size_t size, const char *ext)
 {
   char path[256];
   if (!disc_find(1, path)) snprintf(path, sizeof path, "%s", ACTIVE_FILE->path);
@@ -775,6 +784,13 @@ static bool bram_path(char *out, size_t size, const char *ext)
   if (!sram) return false;
   snprintf(out, size, "%s%s", sram, ext);
   free(sram);
+  return true;
+}
+
+static bool bram_path(char *out, size_t size, const char *ext)
+{
+  if (!bram_bios) return game_path(out, size, ext);
+  snprintf(out, size, EBIOS_FILE, ebios_model, ext);
   return true;
 }
 
@@ -867,6 +883,20 @@ static void megacd_bram_frame(void)
   } else if (mcd_bram_written == 1) megacd_bram_step();
 }
 
+/* before every frame: the one that goes, to its file; the other, from its own */
+static void megacd_bram_turn(void)
+{
+  if (bram_bios == (mcd_in_bios() != 0)) return;
+  if (!bram_bios && mcd_bram_drive && !mcd_bram_written) mcd_bram_written = 1;
+  megacd_bram_save();
+  if (!bram_bios && mcd_bram_written) {        /* not written: the game's stays, as with any other BIOS */
+    mcd_bios_over();
+    return;
+  }
+  bram_bios = !bram_bios;
+  megacd_bram_load();
+}
+
 /* on leaving or sleeping. The card is switched off then, and the files that
    were open are no good after it: the disc's is opened again when it is read. */
 static void megacd_before_sleep(void)
@@ -892,7 +922,7 @@ static bool cart_in;
 
 static bool cart_path(char path[300])
 {
-  if (!bram_path(path, 290, "")) return false;
+  if (!game_path(path, 290, "")) return false;
   strcpy(strrchr(path, '.'), ".cart");
   return true;
 }
@@ -1076,6 +1106,10 @@ static const uint32_t bios_crcs[] = {
   0x34d3cce1, 0x4a940d4a, 0x9b1ffc6f, 0xb0519ed3, 0xd344f125,
 };
 
+/* Electroanalog's E-BIOS 1.27 and 2.27 (its first patch, and the one that took its place a
+ * day later), with a backup RAM of their own (megacd_bram_turn) */
+static const uint32_t ebios_crcs[] = { 0xaba959ed, 0xae9da582, 0x50e9ad33 };
+
 static const gw_i18n_entry_t md_bios_unknown[] = {
   { "en", "Unknown or modified BIOS" }, { "es", "BIOS desconocida o modificada" }, { "fr", "BIOS inconnu ou modifié" },
   { "pt", "BIOS desconhecida ou modificada" }, { "de", "BIOS unbekannt oder verändert" }, { "it", "BIOS sconosciuto o modificato" }, GW_I18N_END };
@@ -1152,6 +1186,11 @@ static bool megacd_bios_is_known(const uint8_t *data)
   bool known = false;
   for (unsigned i = 0; i < sizeof bios_crcs / sizeof bios_crcs[0]; i++)
     if (bios_crcs[i] == crc || bios_crcs[i] == swapped) known = true;
+  for (unsigned i = 0; i < sizeof ebios_crcs / sizeof ebios_crcs[0]; i++)
+    if (ebios_crcs[i] == crc) {
+      ebios_model = data[0x18a ^ 1];
+      mcd_bios_memory(1);
+    }
   char name[17], serial[15];                 /* "MEGA-CD BOOT ROM", "BR 000004-1.00" */
   for (int k = 0; k < 16; k++) name[k] = data[(0x120 + k) ^ 1];
   for (int k = 0; k < 14; k++) serial[k] = data[(0x180 + k) ^ 1];
@@ -1435,6 +1474,7 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
     drawFrame = 1;
 #endif
 
+    megacd_bram_turn();
     megacd_frame();
     cd_cart_frame();
     megacd_bram_frame();

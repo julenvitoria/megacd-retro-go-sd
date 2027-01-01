@@ -20,6 +20,12 @@ int  mcd_load_cd(const char *path);   /* .cue, .iso or .bin; 0 = no CD image */
 void mcd_swap_cd(const char *path);    /* open the tray, change the disc, close it (keeps path) */
 int  mcd_disc_region(void);            /* 'U', 'E' or 'J', after mcd_load_cd() */
 void mcd_reset(void);
+/* A BIOS with a backup RAM of its own, from the next mcd_reset(): whether it is still on
+ * (the one who calls changes what is in mcd_bram() at each turn), and not any more. */
+void mcd_bios_memory(int on);
+int  mcd_in_bios(void);
+void mcd_bios_over(void);
+int  mcd_bios_race(void);               /* (mcd_main.c) */
 /* The BIOS' intro, round and round until a button; from the next mcd_reset(). A
  * pad is as gwenesis_io.h has it, a bit at 0 is pressed. */
 void mcd_hold_intro(int on);

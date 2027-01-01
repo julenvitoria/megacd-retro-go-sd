@@ -170,8 +170,13 @@ int mcd_load_cd(const char *path)
  * twice more, as the first Japanese ones and JVC's have their control panel
  * before the game. No game starts in less than six. */
 #define HOLD_END 306
+/* The E-BIOS have their options in the CD player, and A, B or C open it from the intro:
+ * with one of them, any button but START does that, with one press of A. */
+#define PLAYER_AT 240
 static unsigned char hold_on, hold_was;
 static int hold_frames;   /* 0: no; -1: until a button; since that button */
+static int hold_player;   /* that button was not START, and the BIOS has a menu of its own (mcd_bios_memory) */
+static int own_memory, in_bios;      /* mcd_bios_memory() */
 static void mcd_power_on(int hold);
 
 int mcd_held(void) { return hold_frames < 0; }
@@ -185,6 +190,7 @@ void mcd_hold_frame(unsigned char pad, int menu)
   hold_was = now;
   if (hold_frames < 0 && pressed)
   {
+    hold_player = own_memory && !(pressed & 0x80);
     Z80_IDLE_FLUSH();
     reset_emulation();
     mcd_power_on(1);
@@ -195,6 +201,7 @@ void mcd_hold_frame(unsigned char pad, int menu)
 unsigned char mcd_hold_pad(unsigned char pad)
 {
   if (!hold_frames) return pad;
+  if (hold_player) return (unsigned)(hold_frames - PLAYER_AT) < 6 ? 0xbf : 0xff;
   return (unsigned)(hold_frames % 120 - 60) < 6 ? 0x7f : 0xff;
 }
 
@@ -225,6 +232,35 @@ static void mcd_swap_frame(void)
 
 static int intro;   /* 1 from the reset to the game's start (pcm_level) */
 
+/* ---- a BIOS with a backup RAM of its own ----
+ * (the E-BIOS, which keep their options there: main_megacd.c). From the reset until the
+ * disc's program starts: the main 68000 is then at $FF0000, where every disc's boot code
+ * goes, or in the Word RAM. The BIOS runs code from RAM as well, but from $FF6000 on. Looked
+ * at on every line: that code stays there for some frames, and no game has touched the
+ * backup RAM until 70 frames later. Not after a state is loaded: the BIOS that may be in it
+ * has the options of when it was saved. */
+void mcd_bios_memory(int on) { own_memory = on; }
+int mcd_in_bios(void) { return in_bios; }
+void mcd_bios_over(void) { in_bios = 0; }
+
+/* The model 2's BIOS has a race that the E-BIOS 2.27 loses at every start with the model 1's
+ * music. The SUB-CPU, with its interrupts masked, loads the intro's driver, drops the
+ * interrupt 2 that is pending and, three lines later, says with bit 0 of its flags that it is
+ * there. If the main CPU's vertical interrupt comes in between, it sees no flag, and its
+ * interrupt 2 stays pending: the driver takes it for the answer to its flag, and from the
+ * next one on they wait for each other. So, an interrupt 2 that would only stay pending,
+ * with that flag at 0, is dropped as the ones before it. Only in the E-BIOS' intro. */
+int mcd_bios_race(void)
+{
+  return in_bios && !(scd.regs[0x0e>>1].byte.l & 1) && (s68k.int_mask & 0x700) >= 0x200;
+}
+
+static void bios_look(void)
+{
+  unsigned int pc = m68k_get_reg(M68K_REG_PC) & 0xffffff;
+  if (pc - 0xff0000 < 0x6000 || pc - 0x200000 < 0x40000) in_bios = 0;
+}
+
 static void mcd_power_on(int hold)
 {
   hold_frames = hold;
@@ -234,6 +270,7 @@ static void mcd_power_on(int hold)
   for (int i = 4; i < 7; i++) gwenesis_io_set_reg(i, 0);
   scd_reset(1);
   intro = 1;
+  in_bios = own_memory;
   mcd_maps_changed();
 }
 
@@ -320,7 +357,7 @@ void mcd_state_loaded(void)
    * PRG-RAM (if it is not, waking it once does no harm); the drive is not busy */
   s68k_waits = 1;
   cdd_toc_wait = 0;
-  intro = 0;
+  intro = in_bios = 0;
   hold_frames = cdd.status == CD_TRACK_MOVE ? -1 : 0;   /* saved in the intro */
   hold_was = 0xf0;
   swap_frames = 0;
@@ -343,6 +380,7 @@ void mcd_line(unsigned int cycles)
 {
   scd_update(cycles);
   mcd_main_over = m68k.cycles - cycles;
+  if (in_bios) bios_look();
 }
 
 void mcd_frame_end(void)

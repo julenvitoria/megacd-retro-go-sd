@@ -40,6 +40,12 @@ Electroanalog's [Sega CD E-BIOS](https://github.com/Electroanalog/SegaCD_E-BIOS)
 and v2.27) also works, tested on an emulator only. The core says it is an unknown BIOS:
 press A. European games run at 60 Hz with it: for them, a European BIOS is better.
 
+Its options (AUTORUN, STARTUP SCREEN, DISC ID) are chosen once for every game. They are in
+its CD player, under OPTION: press A, B or C in the intro, also with **BIOS intro** in a
+loop, where GAME starts the game. They are kept in `/data/megacd/ebios1.sram` (v1.27) and
+`ebios2.sram` (v2.27), apart from the games' saves, so its DATA STORAGE screen does not
+count those.
+
 ## If something goes wrong after changing the BIOS
 
 | What happens | Why | What to do |

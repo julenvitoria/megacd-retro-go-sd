@@ -117,6 +117,7 @@ void s68k_pulse_reset(void);
 void s68k_pulse_halt(void);
 void s68k_clear_halt(void);
 void s68k_update_irq(unsigned int mask);
+int mcd_bios_race(void);                       /* mcd.c */
 unsigned int s68k_get_reg(m68k_register_t reg);
 void s68k_set_reg(m68k_register_t reg, unsigned int value);
 void m68k_update_irq(unsigned int mask);

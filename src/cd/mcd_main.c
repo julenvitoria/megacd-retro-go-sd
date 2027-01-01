@@ -344,7 +344,7 @@ static void mcd_main_write8_(unsigned int address, unsigned int data)
             if (data & 0x01)
             {
               /* level 2 interrupt enabled ? */
-              if (scd.regs[0x32>>1].byte.l & 0x04)
+              if ((scd.regs[0x32>>1].byte.l & 0x04) && !mcd_bios_race())
               {
                 /* sync SUB-CPU with MAIN-CPU (fixes Earnest Evans, Fhey Area) and restart it if idle on register polling (fixes MCD-verificator IRQ Test #8) */
                 m68k_poll_sync(0xfffffff8);
