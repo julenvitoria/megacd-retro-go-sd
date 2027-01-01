@@ -6,8 +6,8 @@
 #   make test            run the asm core on QEMU over every file
 #   make test-musashi    same with Musashi (the baseline)
 
-TC   ?= /home/claude/toolchain/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-
-SST  ?= /home/claude/sst680x0/68000/v1
+TC   ?= $(HOME)/toolchain/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-
+SST  ?= $(HOME)/sst680x0/68000/v1
 CC    = $(TC)gcc
 CPU   = -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16
 DEFS  = -DLSB_FIRST -DTABLES_FULL -DTARGET_GNW

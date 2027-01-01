@@ -3,8 +3,8 @@
 # QEMU mps2-an500 from gwemu's binary; semihosting has no environment, so
 # MCD_BIOS / PPM_EVERY go as arguments. The disc is linked into OUTDIR/disc
 # (semihosting splits the command line on spaces).
-GWEMU=${GWEMU:-/home/claude/gwemu-bin/squashfs-root/AppRun}
-BIOS=${MCD_BIOS:-/home/claude/roms_local/mcd/bios_CD_U.bin}
+GWEMU=${GWEMU:-$HOME/gwemu-bin/squashfs-root/AppRun}
+BIOS=${MCD_BIOS:-$HOME/roms_local/mcd/bios_CD_U.bin}
 cue=$(realpath "$1"); out=$(realpath -m "$2"); frames=$3; shift 3
 mkdir -p "$out/disc"
 d=$(dirname "$cue")

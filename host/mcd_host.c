@@ -416,7 +416,7 @@ int main(int argc, char **argv) {
               if (getenv("MCD_PCAT")) { pc = strtoul(getenv("MCD_PCAT"), 0, 16); b = m68k.memory_map[(pc >> 16) & 0xff].base; }
               if (b && getenv("MCD_PCW")) { fprintf(stderr, "PCW f%d %06x base=%p:", fr + 1, pc, (void *)b); for (int k = -8; k < 24; k += 2) fprintf(stderr, " %04x", *(uint16_t *)(b + ((pc + k) & 0xffff))); fprintf(stderr, "\n"); } }
             { extern unsigned z80_dbg_state(void); fprintf(stderr, "Z f%d %05x\n", fr + 1, z80_dbg_state());
-              extern unsigned char *Z80_RAM[8]; if (getenv("MCD_ZDUMP") && fr + 1 == atoi(getenv("MCD_ZDUMP"))) { FILE *o = fopen("/tmp/claude-0/z80ram.bin", "wb"); fwrite(Z80_RAM[0], 1, 0x2000, o); fclose(o); } }
+              extern unsigned char *Z80_RAM[8]; if (getenv("MCD_ZDUMP") && fr + 1 == atoi(getenv("MCD_ZDUMP"))) { FILE *o = fopen("/tmp/z80ram.bin", "wb"); fwrite(Z80_RAM[0], 1, 0x2000, o); fclose(o); } }
             fprintf(stderr, "RG f%d %06x %x %x %x %x\n", fr + 1, m68k_get_reg(M68K_REG_PC), (unsigned)m68k.cycles, (unsigned)m68k.cycle_end, (unsigned)m68k.refresh_cycles, (unsigned)m68k.stopped);
             fprintf(stderr, "SH f%d wr=%08x prg=%08x ram=%08x mpc=%06x spc=%06x md0=%08x sd0=%08x msr=%04x ssr=%04x\n", fr + 1, hw, hp, hr,
                     m68k_get_reg(M68K_REG_PC), s68k_get_reg(M68K_REG_PC), m68k_get_reg(M68K_REG_D0), s68k_get_reg(M68K_REG_D0),
