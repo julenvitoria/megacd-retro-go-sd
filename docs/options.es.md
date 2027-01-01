@@ -28,4 +28,5 @@ más tarde, y las japonesas esperan a que pulses START. **Intro BIOS**, en las O
 del menú, puede dejarla además **en bucle**, con su imagen y su música, como hace una
 consola sin disco. Cualquier botón apaga y enciende entonces la consola con el disco
 puesto, y el juego sale solo en unos diez segundos. Vale desde el siguiente arranque o
-**Reset**, y lo que elijas se guarda para todos los juegos.
+**Reset**, y lo que elijas se guarda para todos los juegos. La Sega CD E-BIOS
+tiene en su lugar [sus propias opciones](bios.es.md#sega-cd-e-bios).

@@ -26,4 +26,5 @@ seconds later; and the Japanese ones wait for START. **BIOS intro**, in the menu
 Options, can also leave it **in a loop**, with its picture and its music, as a console
 with no disc in does. Any button then turns the console off and on, with the disc in,
 and the game comes by itself in some ten seconds. It goes from the next start or
-**Reset**, and the choice is kept for every game.
+**Reset**, and the choice is kept for every game. The Sega CD E-BIOS has
+[its own options](bios.md#sega-cd-e-bios) instead.

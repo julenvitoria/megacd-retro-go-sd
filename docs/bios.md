@@ -37,15 +37,37 @@ three in bold have been tried on the console as well.
 ## Sega CD E-BIOS
 
 Electroanalog's [Sega CD E-BIOS](https://github.com/Electroanalog/SegaCD_E-BIOS) (v1.27
-and v2.27) also works, tried on the console as well. If the core says it is another region's
-BIOS (v1.27 does it with American games too), press A. European games run at 60 Hz with it:
-for them, a European BIOS is better.
+and v2.27) also works, tried on the console as well. Its author makes it region free: one
+file, as `bios_CD_U.bin`, starts American, European and Japanese games. European games run
+at 60 Hz with it: for them, a European BIOS is better.
 
-Its options (AUTORUN, STARTUP SCREEN, DISC ID) are chosen once for every game. They are in
-its CD player, under OPTION: press A, B or C in the intro, also with **BIOS intro** in a
-loop, where GAME starts the game. They are kept in `/data/megacd/ebios1.sram` (v1.27) and
-`ebios2.sram` (v2.27), apart from the games' saves, so its DATA STORAGE screen does not
-count those.
+**Its options in the menu.** With it, the menu's Options have four more, for every game:
+
+| Option | What it does |
+|---|---|
+| Auto start | Yes: the game comes by itself. No: the intro goes on until you press GAME |
+| Disc title | The name of the disc, at the top of the intro |
+| Intro music | No: the intro without its music |
+| CD player | Opens the BIOS' CD player. It is a reset: save first |
+
+**Auto start** off is the way to have its intro for as long as you like; **BIOS intro** in
+a loop is for the other BIOS, and is not used with this one. The first two are the BIOS' own
+AUTORUN and DISC ID: changed in the intro or in the CD player, the intro starts again;
+changed in a game, they wait for the next start. The picture and the music of the intro are
+chosen in the CD player, under OPTION, STARTUP SCREEN.
+
+**Its buttons in the intro.** A, B and C are the pad's: on the console, if you have not
+changed them, A is B and B is A ([the buttons](options.md)).
+
+| Button | A press | Held for half a second |
+|---|---|---|
+| A | CD player. With the disc's title up, it only takes it away | Shows the title again, with Disc title on |
+| B | CD player | Turns the sound off |
+| C | CD player | v1.27: ejects the disc, and START puts it back. v2.27: nothing of its own |
+| START | The game | |
+
+It keeps its options in `/data/megacd/ebios1.sram` (v1.27) and `ebios2.sram` (v2.27),
+apart from the games' saves, so its DATA STORAGE screen does not count those.
 
 ## If something goes wrong after changing the BIOS
 

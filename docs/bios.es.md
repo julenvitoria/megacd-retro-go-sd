@@ -37,15 +37,38 @@ minutos. Las tres en negrita están probadas además en la consola.
 ## Sega CD E-BIOS
 
 También funciona la [Sega CD E-BIOS](https://github.com/Electroanalog/SegaCD_E-BIOS) de
-Electroanalog (v1.27 y v2.27), probada también en la consola. Si el núcleo avisa de que es de
-otra región (con la 1.27, también en juegos americanos), pulsa A. Con ella los juegos
-europeos van a 60 Hz: para ellos es mejor una BIOS europea.
+Electroanalog (v1.27 y v2.27), probada también en la consola. Su autor la hace sin bloqueo
+de región: un solo archivo, como `bios_CD_U.bin`, arranca juegos americanos, europeos y
+japoneses. Con ella los juegos europeos van a 60 Hz: para ellos es mejor una BIOS europea.
 
-Sus opciones (AUTORUN, STARTUP SCREEN, DISC ID) se eligen una vez para todos los juegos.
-Están en su reproductor de CD, en OPTION: pulsa A, B o C en la intro, también con
-**Intro BIOS** en bucle, donde GAME arranca el juego. Se guardan en
-`/data/megacd/ebios1.sram` (v1.27) y `ebios2.sram` (v2.27), aparte de las partidas de los
-juegos, así que su pantalla DATA STORAGE no las cuenta.
+**Sus opciones en el menú.** Con ella, las Opciones del menú tienen cuatro más, para todos
+los juegos:
+
+| Opción | Qué hace |
+|---|---|
+| Arranque automático | Sí: el juego sale solo. No: la intro sigue hasta que pulses GAME |
+| Nombre del disco | El nombre del disco, arriba en la intro |
+| Música intro | No: la intro sin su música |
+| Reproductor CD | Abre el reproductor de CD de la BIOS. Es un reinicio: guarda antes |
+
+Para tener su intro el rato que quieras, quita **Arranque automático**; **Intro BIOS** en
+bucle es para las demás BIOS y con esta no se usa. Las dos primeras son AUTORUN y DISC ID,
+de la propia BIOS: si las cambias en la intro o en el reproductor, la intro vuelve a
+empezar; si las cambias en un juego, esperan al siguiente arranque. La imagen y la música de
+la intro se eligen en el reproductor, en OPTION, STARTUP SCREEN.
+
+**Sus botones en la intro.** A, B y C son los del mando: en la consola, si no los has
+cambiado, la A es B y la B es A ([los botones](options.es.md)).
+
+| Botón | Una pulsación | Mantenido medio segundo |
+|---|---|---|
+| A | Reproductor de CD. Con el nombre del disco a la vista, solo lo quita | Enseña otra vez el nombre, con Nombre del disco en Sí |
+| B | Reproductor de CD | Quita el sonido |
+| C | Reproductor de CD | v1.27: expulsa el disco, y START lo vuelve a meter. v2.27: nada propio |
+| START | El juego | |
+
+Guarda sus opciones en `/data/megacd/ebios1.sram` (v1.27) y `ebios2.sram` (v2.27), aparte
+de las partidas de los juegos, así que su pantalla DATA STORAGE no las cuenta.
 
 ## Si algo falla al cambiar de BIOS
 
