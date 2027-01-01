@@ -37,7 +37,7 @@ minutos. Las tres en negrita están probadas además en la consola.
 ## Sega CD E-BIOS
 
 También funciona la [Sega CD E-BIOS](https://github.com/Electroanalog/SegaCD_E-BIOS) de
-Electroanalog (v1.27 y v2.27), probada solo en emulador. Si el núcleo avisa de que es de
+Electroanalog (v1.27 y v2.27), probada también en la consola. Si el núcleo avisa de que es de
 otra región (con la 1.27, también en juegos americanos), pulsa A. Con ella los juegos
 europeos van a 60 Hz: para ellos es mejor una BIOS europea.
 

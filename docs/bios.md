@@ -37,7 +37,7 @@ three in bold have been tried on the console as well.
 ## Sega CD E-BIOS
 
 Electroanalog's [Sega CD E-BIOS](https://github.com/Electroanalog/SegaCD_E-BIOS) (v1.27
-and v2.27) also works, tested on an emulator only. If the core says it is another region's
+and v2.27) also works, tried on the console as well. If the core says it is another region's
 BIOS (v1.27 does it with American games too), press A. European games run at 60 Hz with it:
 for them, a European BIOS is better.
 
