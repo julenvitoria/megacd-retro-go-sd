@@ -1188,6 +1188,7 @@ static bool megacd_bios_is_known(const uint8_t *data)
     if (bios_crcs[i] == crc || bios_crcs[i] == swapped) known = true;
   for (unsigned i = 0; i < sizeof ebios_crcs / sizeof ebios_crcs[0]; i++)
     if (ebios_crcs[i] == crc) {
+      known = true;
       ebios_model = data[0x18a ^ 1];
       mcd_bios_memory(1);
     }

@@ -37,8 +37,9 @@ three in bold have been tried on the console as well.
 ## Sega CD E-BIOS
 
 Electroanalog's [Sega CD E-BIOS](https://github.com/Electroanalog/SegaCD_E-BIOS) (v1.27
-and v2.27) also works, tested on an emulator only. The core says it is an unknown BIOS:
-press A. European games run at 60 Hz with it: for them, a European BIOS is better.
+and v2.27) also works, tested on an emulator only. If the core says it is another region's
+BIOS (v1.27 does it with American games too), press A. European games run at 60 Hz with it:
+for them, a European BIOS is better.
 
 Its options (AUTORUN, STARTUP SCREEN, DISC ID) are chosen once for every game. They are in
 its CD player, under OPTION: press A, B or C in the intro, also with **BIOS intro** in a

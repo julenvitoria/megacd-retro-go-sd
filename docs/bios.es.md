@@ -37,9 +37,9 @@ minutos. Las tres en negrita están probadas además en la consola.
 ## Sega CD E-BIOS
 
 También funciona la [Sega CD E-BIOS](https://github.com/Electroanalog/SegaCD_E-BIOS) de
-Electroanalog (v1.27 y v2.27), probada solo en emulador. El núcleo avisa de que no conoce
-esa BIOS: pulsa A. Con ella los juegos europeos van a 60 Hz: para ellos es mejor una
-BIOS europea.
+Electroanalog (v1.27 y v2.27), probada solo en emulador. Si el núcleo avisa de que es de
+otra región (con la 1.27, también en juegos americanos), pulsa A. Con ella los juegos
+europeos van a 60 Hz: para ellos es mejor una BIOS europea.
 
 Sus opciones (AUTORUN, STARTUP SCREEN, DISC ID) se eligen una vez para todos los juegos.
 Están en su reproductor de CD, en OPTION: pulsa A, B o C en la intro, también con
