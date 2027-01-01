@@ -185,6 +185,8 @@ static int hold_player;   /* that button was not START, and the BIOS has a menu 
 static int hold_shown;    /* the intro's picture is there (the E-BIOS') */
 static int own_memory, in_bios;      /* mcd_bios_memory() */
 static void mcd_power_on(int hold);
+static int mute_left;
+static void mute_frame(void);
 extern unsigned char gwenesis_vdp_regs[0x20];
 
 int mcd_held(void) { return hold_frames < 0; }
@@ -196,6 +198,7 @@ void mcd_hold_frame(unsigned char pad, int menu)
   unsigned char now = menu ? 0xf0 : ~pad & 0xf0;   /* START, A, C, B */
   unsigned char pressed = menu ? 0 : now & ~hold_was;
   hold_was = now;
+  if (mute_left < 0) mute_frame();
   if (hold_frames < 0 && pressed)
   {
     hold_player = own_memory && !(pressed & 0x80);
@@ -258,6 +261,89 @@ void mcd_bios_memory(int on) { own_memory = on; }
 int mcd_in_bios(void) { return in_bios; }
 void mcd_bios_over(void) { in_bios = 0; }
 
+/* A reset, and the E-BIOS' CD player: A is pressed in their intro, as from the looped one. */
+void mcd_reset_player(void)
+{
+  mcd_power_on(1);
+  hold_player = 1;
+}
+
+/* The E-BIOS' options are a file of their backup RAM, its first one: 64 bytes at 0x40 (at):
+ * "BSET", a 4, the options, the same inverted, and at the end their CRC-16 (CCITT, from
+ * 0xffff). In the options, bits 0 and 1 are the picture and the music of the intro, and the
+ * rest in mcd.h. And its entry among the last 128 bytes (end), as they write it, for when
+ * there is none yet. */
+static const uint8 options_entry[0x40] =
+{
+  0x0c,0xa6,0x21,0x00,0x03,0x03,0x03,0x00,0x03,0x03,0x00,0x03,0x03,0x00,0x00,0x00,
+  0x00,0x03,0x00,0x00,0x00,0x00,0x00,0x00,0x50,0xd1,0x56,0x1d,0x42,0x53,0x35,0x11,
+  0x5c,0xd1,0x24,0x4d,0x44,0x55,0x42,0x00,0x03,0x03,0x11,0x03,0x03,0x7e,0x17,0xb4,
+  0xfc,0x96,0x9c,0x22,0xf0,0x9c,0x3f,0x0f,0xd4,0x33,0x18,0x17,0xe2,0x96,0xe2,0xf9
+};
+
+int mcd_bios_options(const unsigned char *at, const unsigned char *end)       /* -1: none */
+{
+  return (end[0x58] | end[0x59]) && !memcmp(at, "BSET\4", 5) && (at[5] ^ at[6]) == 0xff ? at[5] : -1;
+}
+
+int mcd_bios_options_set(unsigned char *at, unsigned char *end, int options)  /* 0: it cannot be */
+{
+  unsigned int crc = 0xffff;
+  if (mcd_bios_options(at, end) < 0)
+  {
+    if (!memcmp(end + 0x60, brm_format + 0x20, 0x20) && (end[0x58] | end[0x59])) return 0;   /* other files */
+    memset(at, 0, 64);
+    memcpy(end, options_entry, 0x40);
+    mcd_bram_format(end + 0x40, 0x2000);
+    for (int i = 0x50; i < 0x58; i += 2) { end[i + 1]--; end[i + 9] = 1; }     /* one block less, one file */
+  }
+  memcpy(at, "BSET\4", 5);
+  at[5] = options;
+  at[6] = ~options;
+  for (int i = 0; i < 62; i++)
+  {
+    crc ^= at[i] << 8;
+    for (int k = 0; k < 8; k++) crc = crc << 1 ^ (crc & 0x8000 ? 0x1021 : 0);
+    crc &= 0xffff;
+  }
+  at[62] = crc >> 8;
+  at[63] = crc;
+  return 1;
+}
+
+/* The E-BIOS' intro without its music: from the reset until they turn its picture off, and
+ * then until the music, which fades out, is over. Not the CD player nor the game. */
+static unsigned char mute_on, mute_shown, mute_quiet;
+static int mute_left;    /* 0: no; -1: in the intro; frames since it was left */
+
+void mcd_intro_mute(int on) { mute_on = on != 0; }
+
+static void mute_frame(void)
+{
+  int shown = gwenesis_vdp_regs[1] & 0x40;
+  if (mute_left < 0 && (!in_bios || (mute_shown && !shown))) mute_left = 1;
+  mute_shown = shown != 0;
+}
+
+static void mute(int16_t *out, int samples)
+{
+  if (!mute_left) return;
+  if (mute_left > 0)
+  {
+    int lo = out[0], hi = out[0];              /* (the chips may be still at some level) */
+    for (int i = 1; i < samples; i++)
+    {
+      if (out[i] < lo) lo = out[i];
+      if (out[i] > hi) hi = out[i];
+    }
+    mute_quiet = hi - lo < 400 ? mute_quiet + 1 : 0;
+    if (mute_quiet >= 15 || ++mute_left > 480) mute_left = 0;
+  }
+  if (!mute_on) return;
+  if (mute_left) memset(out, 0, samples * sizeof *out);
+  else for (int i = 0; i < samples; i++) out[i] = out[i] * i / samples;   /* back without a click */
+}
+
 /* The model 2's BIOS has a race that the E-BIOS 2.27 loses at every start with the model 1's
  * music. The SUB-CPU, with its interrupts masked, loads the intro's driver, drops the
  * interrupt 2 that is pending and, three lines later, says with bit 0 of its flags that it is
@@ -281,6 +367,8 @@ static void mcd_power_on(int hold)
   hold_frames = hold;
   hold_was = 0xf0;
   hold_shown = 0;
+  mute_left = own_memory ? -1 : 0;
+  mute_shown = mute_quiet = 0;
   /* The pads' control registers, by which a BIOS knows the power from the RESET
    * button: at the button, the ones of the first Mega-CDs open the tray. */
   for (int i = 4; i < 7; i++) gwenesis_io_set_reg(i, 0);
@@ -373,7 +461,7 @@ void mcd_state_loaded(void)
    * PRG-RAM (if it is not, waking it once does no harm); the drive is not busy */
   s68k_waits = 1;
   cdd_toc_wait = 0;
-  intro = in_bios = 0;
+  intro = in_bios = mute_left = 0;
   hold_frames = cdd.status == CD_TRACK_MOVE ? -1 : 0;   /* saved in the intro */
   hold_was = 0xf0;
   swap_frames = 0;
@@ -501,6 +589,7 @@ void mcd_audio(int16_t *out, const int16_t *psg, int samples)
 
   for (int i = 0; i < samples; i++)
     out[i] = soft16(out[i] * 2);
+  mute(out, samples);
 }
 
 unsigned char *mcd_prg_ram(void) { return scd.prg_ram; }   /* debugging */

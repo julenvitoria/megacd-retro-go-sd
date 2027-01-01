@@ -25,6 +25,12 @@ void mcd_reset(void);
 void mcd_bios_memory(int on);
 int  mcd_in_bios(void);
 void mcd_bios_over(void);
+void mcd_reset_player(void);            /* a reset, and its CD player */
+#define MCD_BIOS_WAITS 0x08             /* its options: AUTORUN off */
+#define MCD_BIOS_TITLE 0x10             /* and DISC ID on */
+int  mcd_bios_options(const unsigned char *at, const unsigned char *end);       /* 64 bytes at 0x40 of that RAM, and its last 128; -1: none */
+int  mcd_bios_options_set(unsigned char *at, unsigned char *end, int options);  /* 0: it cannot be */
+void mcd_intro_mute(int on);            /* its intro without the music */
 int  mcd_bios_race(void);               /* (mcd_main.c) */
 /* The BIOS' intro, round and round until a button; from the next mcd_reset(). A
  * pad is as gwenesis_io.h has it, a bit at 0 is pressed. */

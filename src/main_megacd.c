@@ -994,18 +994,157 @@ static bool megacd_submenu_intro(odroid_dialog_choice_t *option, odroid_dialog_e
   return false;
 }
 
+/* ---- the E-BIOS' own, only with one of them ----
+ * Two of their options, in their file (AUTORUN, and DISC ID, the disc's title in the intro);
+ * the music of that intro, which is kept here; and their CD player, where the rest are.
+ * "BIOS intro" is not used with them: without AUTORUN theirs goes on until a button. */
+#define MUSIC_FILE "/data/megacd/music.bin"
+static const gw_i18n_entry_t md_auto[] = {
+  { "en", "Auto start" }, { "es", "Arranque automático" }, { "fr", "Démarrage auto" },
+  { "pt", "Início automático" }, { "de", "Autostart" }, { "it", "Avvio automatico" }, GW_I18N_END };
+static const gw_i18n_entry_t md_title[] = {
+  { "en", "Disc title" }, { "es", "Nombre del disco" }, { "fr", "Titre du disque" },
+  { "pt", "Nome do disco" }, { "de", "CD-Titel" }, { "it", "Titolo del disco" }, GW_I18N_END };
+static const gw_i18n_entry_t md_music[] = {
+  { "en", "Intro music" }, { "es", "Música intro" }, { "fr", "Musique intro" },
+  { "pt", "Música intro" }, { "de", "Intro-Musik" }, { "it", "Musica intro" }, GW_I18N_END };
+static const gw_i18n_entry_t md_player[] = {
+  { "en", "CD player" }, { "es", "Reproductor CD" }, { "fr", "Lecteur CD" },
+  { "pt", "Leitor de CD" }, { "de", "CD-Player" }, { "it", "Lettore CD" }, GW_I18N_END };
+static char auto_str[8], title_str[8], music_str[8];
+static uint8_t music_on = 1, music_saved = 1;
+static int ebios_options, ebios_options_saved;
+
+static bool megacd_ebios_turn(odroid_dialog_event_t event)
+{
+  return event == ODROID_DIALOG_ENTER || event == ODROID_DIALOG_PREV || event == ODROID_DIALOG_NEXT;
+}
+
+static bool megacd_submenu_auto(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
+{
+  (void)repeat;
+  if (megacd_ebios_turn(event)) ebios_options ^= MCD_BIOS_WAITS;
+  snprintf(option->value, sizeof auto_str, "%s", gw_i18n(ebios_options & MCD_BIOS_WAITS ? md_no : md_yes));
+  return false;
+}
+
+static bool megacd_submenu_title(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
+{
+  (void)repeat;
+  if (megacd_ebios_turn(event)) ebios_options ^= MCD_BIOS_TITLE;
+  snprintf(option->value, sizeof title_str, "%s", gw_i18n(ebios_options & MCD_BIOS_TITLE ? md_yes : md_no));
+  return false;
+}
+
+static bool megacd_submenu_music(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
+{
+  (void)repeat;
+  if (megacd_ebios_turn(event)) music_on = !music_on;
+  snprintf(option->value, sizeof music_str, "%s", gw_i18n(music_on ? md_yes : md_no));
+  return false;
+}
+
+/* the two pieces of their memory with the options (mcd_bios_options), from their file or to it */
+static bool megacd_ebios_io(FILE *f, uint8_t at[64], uint8_t end[128], size_t (*io)(void *, size_t, size_t, FILE *))
+{
+  return !fseek(f, 0x40, SEEK_SET) && io(at, 1, 64, f) == 64 &&
+         !fseek(f, BRAM_SIZE - 128, SEEK_SET) && io(end, 1, 128, f) == 128;
+}
+
+/* as they are: in the memory that is in, if it is theirs; if not (a game), in their file */
+static void megacd_ebios_look(void)
+{
+  if (bram_bios) ebios_options = mcd_bios_options(mcd_bram() + 0x40, mcd_bram() + BRAM_SIZE - 128);
+  else {
+    char path[40];
+    uint8_t at[64], end[128];
+    snprintf(path, sizeof path, EBIOS_FILE, ebios_model, "");
+    FILE *f = fopen(path, "rb");
+    ebios_options = f && megacd_ebios_io(f, at, end, fread) ? mcd_bios_options(at, end) : -1;
+    if (f) fclose(f);
+  }
+  if (ebios_options < 0) ebios_options = ebios_model - '0';   /* none yet: what they do then, their own model's opening */
+  ebios_options_saved = ebios_options;
+}
+
+static void megacd_restart(bool player)
+{
+  Z80_IDLE_FLUSH();
+  reset_emulation();
+  if (player) mcd_reset_player();
+  else mcd_reset();
+}
+
+/* After the menu, or before a reset from it. They look at them only when they start, and go
+ * on with that copy (their own screen would show the old ones, and write them): true if they
+ * are on, and have to start again. */
+static bool megacd_ebios_save(void)
+{
+  char path[40];
+  uint8_t at[64] = { 0 }, end[128] = { 0 };
+  if (ebios_options == ebios_options_saved) return false;
+  ebios_options_saved = ebios_options;
+  if (bram_bios) {
+    if (!mcd_bios_options_set(mcd_bram() + 0x40, mcd_bram() + BRAM_SIZE - 128, ebios_options)) return false;
+    mcd_bram_written = 1;
+    return true;
+  }
+  snprintf(path, sizeof path, EBIOS_FILE, ebios_model, "");
+  FILE *f = fopen(path, "r+b");
+  bool ok = f && megacd_ebios_io(f, at, end, fread);
+  if (!ok) {                                   /* they have not kept any */
+    if (f) fclose(f);
+    rg_storage_mkdir("/data/megacd");
+    f = fopen(path, "wb");
+    if (!f) return false;
+    memset(at, 0, sizeof at);
+    memset(end, 0, sizeof end);
+    for (int i = 0; i < BRAM_SIZE; i += sizeof at) fwrite(at, 1, sizeof at, f);
+  }
+  ok = mcd_bios_options_set(at, end, ebios_options) && megacd_ebios_io(f, at, end, (size_t (*)(void *, size_t, size_t, FILE *))fwrite);
+  if (fclose(f)) ok = false;
+  if (!ok) megacd_ebios_look();
+  printf("MEGACD: BIOS options %02x in %s: %s\n", ebios_options, path, ok ? "written" : "NOT WRITTEN");
+  return false;
+}
+
+static bool megacd_submenu_player(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
+{
+  (void)option; (void)repeat;
+  if (event == ODROID_DIALOG_ENTER) {
+    megacd_ebios_save();
+    megacd_restart(true);
+  }
+  return event == ODROID_DIALOG_ENTER;
+}
+
+/* "BIOS intro" in a loop: not with them */
+static void megacd_intro_set(void)
+{
+  mcd_hold_intro(intro_loop && !ebios_model);
+}
+
 static void megacd_options_load(void)
 {
   megacd_option_load(KEYS_FILE, &keys_now, &keys_saved, KEYS_N);
   megacd_option_load(FILTER_FILE, &filter_on, &filter_saved, 2);
   megacd_option_load(INTRO_FILE, &intro_loop, &intro_saved, 2);
   mcd_pcm_lowpass(filter_on ? FILTER_HZ : 0);
-  mcd_hold_intro(intro_loop);
+  megacd_intro_set();
+  if (!ebios_model) return;
+  megacd_option_load(MUSIC_FILE, &music_on, &music_saved, 2);
+  mcd_intro_mute(!music_on);
+  megacd_ebios_look();
 }
 
 static void megacd_options_save(void)
 {
-  mcd_hold_intro(intro_loop);
+  if (ebios_model) {
+    mcd_intro_mute(!music_on);
+    megacd_option_save(MUSIC_FILE, &music_on, &music_saved);
+    if (megacd_ebios_save()) megacd_restart(false);
+  }
+  megacd_intro_set();
   megacd_option_save(KEYS_FILE, &keys_now, &keys_saved);
   megacd_option_save(FILTER_FILE, &filter_on, &filter_saved);
   megacd_option_save(INTRO_FILE, &intro_loop, &intro_saved);
@@ -1080,10 +1219,9 @@ static bool megacd_load(const char *path)
 static bool megacd_submenu_reset(odroid_dialog_choice_t *option, odroid_dialog_event_t event, uint32_t repeat)
 {
   if (event == ODROID_DIALOG_ENTER) {
-    mcd_hold_intro(intro_loop);                /* (changed in this same menu) */
-    Z80_IDLE_FLUSH();
-    reset_emulation();
-    mcd_reset();
+    megacd_intro_set();                        /* (changed in this same menu) */
+    if (ebios_model) megacd_ebios_save();
+    megacd_restart(false);
   }
   return event == ODROID_DIALOG_ENTER;
 }
@@ -1223,7 +1361,8 @@ static bool megacd_load_bios(int region)
         return false;
       }
       bios_unknown = !megacd_bios_is_known(data);
-      if (data[0x1f0 ^ 1] != names[first][8]) {   /* that file is missing, or it is another region's: the disc will not start */
+      /* that file is missing, or it is another region's: the disc will not start. But with the E-BIOS, which start all */
+      if (!ebios_model && data[0x1f0 ^ 1] != names[first][8]) {
         snprintf(wanted, sizeof wanted, "/bios/megacd/%s", names[first]);
         bios_wanted = wanted;
       }
@@ -1445,21 +1584,25 @@ int mcd_main(uint8_t load_state, uint8_t start_paused, int8_t save_slot)
       joystick.values[ODROID_INPUT_VOLUME] = joystick.values[ODROID_INPUT_SELECT];
       joystick.values[ODROID_INPUT_SELECT] = k;
     }
-    odroid_dialog_choice_t options[] = {
+    if (bram_bios) megacd_ebios_look();        /* (chosen in their player) */
+    odroid_dialog_choice_t options[14] = {
       {300, gw_i18n(md_i18n_reset), NULL, 1, &megacd_submenu_reset},
       {303, gw_i18n(md_i18n_keydefine), keys_str, 1, &megacd_submenu_keys},
 #ifdef MCD_PROF
       {301, "Profiler", prof_str, 1, &megacd_submenu_prof},
 #endif
-      {305, gw_i18n(md_filter), filter_str, 1, &megacd_submenu_filter},
-      {306, gw_i18n(md_intro), intro_str, 1, &megacd_submenu_intro},
-      {304, gw_i18n(md_cart), cart_str, 1, &megacd_submenu_cart},
-      {302, gw_i18n(md_disc), disc_str, 1, &megacd_submenu_disc},
-      ODROID_DIALOG_CHOICE_LAST};
-    if (!disc_next) {                            /* a game on one disc */
-      const int n = sizeof options / sizeof options[0];
-      options[n - 2] = options[n - 1];
-    }
+      {305, gw_i18n(md_filter), filter_str, 1, &megacd_submenu_filter}};
+    int n = 0;
+    while (options[n].id) n++;
+    if (ebios_model) {
+      options[n++] = (odroid_dialog_choice_t){310, gw_i18n(md_auto), auto_str, 1, &megacd_submenu_auto};
+      options[n++] = (odroid_dialog_choice_t){308, gw_i18n(md_title), title_str, 1, &megacd_submenu_title};
+      options[n++] = (odroid_dialog_choice_t){309, gw_i18n(md_music), music_str, 1, &megacd_submenu_music};
+      options[n++] = (odroid_dialog_choice_t){307, gw_i18n(md_player), "Reset", 1, &megacd_submenu_player};
+    } else options[n++] = (odroid_dialog_choice_t){306, gw_i18n(md_intro), intro_str, 1, &megacd_submenu_intro};
+    options[n++] = (odroid_dialog_choice_t){304, gw_i18n(md_cart), cart_str, 1, &megacd_submenu_cart};
+    if (disc_next) options[n++] = (odroid_dialog_choice_t){302, gw_i18n(md_disc), disc_str, 1, &megacd_submenu_disc};   /* a game on several */
+    options[n] = (odroid_dialog_choice_t)ODROID_DIALOG_CHOICE_LAST;
     uint32_t t = HAL_GetTick();
     common_emu_input_loop(&joystick, options, &megacd_repaint);
     megacd_state_notice();

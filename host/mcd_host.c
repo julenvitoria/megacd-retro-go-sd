@@ -354,7 +354,7 @@ int main(int argc, char **argv) {
         }
     }
     reset_emulation();
-    if (mcd) { mcd_bios_memory(getenv("MCD_EBIOS") != NULL); mcd_hold_intro(getenv("MCD_INTRO") != NULL); mcd_reset(); }   /* MCD_INTRO: the BIOS' until a button */
+    if (mcd) { mcd_bios_memory(getenv("MCD_EBIOS") != NULL); mcd_intro_mute(getenv("MCD_MUTE") != NULL); mcd_hold_intro(getenv("MCD_INTRO") != NULL); mcd_reset(); }   /* MCD_INTRO: the BIOS' until a button */
 #ifndef MCD_M7
     if (getenv("MCD_DUMP_YM")) {
         /* the YM2612 tables for the console build (src/ym2612_tables.h) */
@@ -420,6 +420,9 @@ int main(int argc, char **argv) {
         if (mcd && getenv("MCD_BOOT")) {   /* the frame when the game starts, and MCD_BOOT more */
             if (!booted && (m68k_get_reg(M68K_REG_PC) & 0xffffff) >= 0x20000) { booted = 1; printf("BOOT %d\n", fr); if (atoi(getenv("MCD_BOOT"))) frames = fr + atoi(getenv("MCD_BOOT")); }
         }
+        /* the menu's with an E-BIOS: MCD_PLAYER=FRAME, MCD_OPTIONS=FRAME MCD_OPTIONS_TO=HEX */
+        if (mcd && getenv("MCD_PLAYER") && fr == atoi(getenv("MCD_PLAYER"))) { reset_emulation(); mcd_reset_player(); booted = 0; }
+        if (mcd && getenv("MCD_OPTIONS") && fr == atoi(getenv("MCD_OPTIONS"))) { mcd_bios_options_set(mcd_bram() + 0x40, mcd_bram() + 0x1f80, strtol(getenv("MCD_OPTIONS_TO"), NULL, 16)); mcd_bram_written = 1; }
         if (mcd && getenv("MCD_SAVES")) bram_turn(fr);
         run_frame();
         if (mcd) cd_cart_frame();
